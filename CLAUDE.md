@@ -83,12 +83,15 @@ Branch `chore/skeleton-setup`. Update this list as steps land.
     Tests: `tests/test_plot_training.py` (plot test runs only with `--with matplotlib`).
   - In-training validation (2026-11-30): `val:` config section (`posext/config.py` `ValConfig`,
     off by default; on in the learned RQ1 configs: every 100 steps, val NLL @4k/16k on 8 seqs,
-    val passkey @16k, 30 prompts). `train.py` writes `val_history.jsonl` (on resume, rounds after
+    val passkey @16k, 30 prompts; measured 28-30 s/round on an L40S, SCC job 9042021, 2026-11-30,
+    no extra GPU memory). `train.py` writes `val_history.jsonl` (on resume, rounds after
     the checkpoint step are dropped), `snapshots/step_<k>/`, `val step k/N ...` log lines; plotted
     as `validation.png`. `run_validation` restores train mode and the RNG (`fork_rng`): the eval
     DataLoader draws from the global RNG and would otherwise reshuffle training data (tested).
     Learned RQ1 configs are one epoch (`max_sequences` = `steps` = 500). Sweep selection ranks on
     passkey at 16k (`plan.selection.passkey_length`; older plans keep all-length passkey).
+    **Open team decision:** the exact PPL/passkey weighting for selection (README, Selection);
+    combined z-score is the interim default, don't treat it as settled.
     Why: val PPL did not predict 16k passkey in the RQ1 sweeps (best-NLL run: 0.14 at 16k; two
     runs 0.04 NLL apart: 0.10 vs 0.98), and repeating 100 chunks x5 showed no memorization.
     Tests: `tests/test_train.py`.

@@ -132,6 +132,14 @@ uv run python -m posext.pipeline status outputs/sweeps/<name>     # check progre
   (4k / 8k passkey is near 100% for most runs and diluted the score; sweeps submitted before
   2026-11-30 keep the all-length passkey, as the YaRN grid does). `--metric ppl` or
   `--metric passkey` to change. Test data is used only by the winner. Sweep hyperparameters, not seeds.
+  **Open decision:** how to weigh PPL against passkey when picking the variant to advance is
+  not settled; the combined z-score is the interim default. Its known limits: the winner depends
+  on which variants are in the sweep (z-scores are relative; with two variants it is a tie unless
+  one wins both, then lower NLL), z-scores ignore gap size (0.005 nats can weigh as much as 0.5
+  passkey), and 16k val passkey is 50 prompts (+-0.07 at 50%). One candidate: highest passkey@16k
+  among variants within delta nats of the best NLL@16k (e.g. 0.02), lower NLL on passkey gaps < 0.1.
+  `selection.json` stores NLL and passkey for every variant, so finished sweeps can be re-ranked
+  once the rule is chosen.
 - **Validation during training** (`val:` in the learned RQ1 configs): every `val.every` = 100
   steps and at the last step, PG-19 validation NLL at 4k and 16k (8 sequences) and validation
   passkey at 16k (30 prompts), ~30 s per round at 16k. Each round goes to the log

@@ -369,9 +369,10 @@ def plot_validation(runs: list[Run], out: Path) -> None:
     handles = [plt.Line2D([], [], color=c, lw=2) for c in colors.values()]
     fig.legend(handles, list(colors), loc="lower center", ncol=min(len(handles), 5), frameon=False, fontsize=8,
                labelcolor=INK)
-    fig.suptitle("Validation during training (PG-19 validation NLL, validation passkey accuracy)",
+    # Two lines: one column (a single sweep) is too narrow for the full title on one.
+    fig.suptitle("Validation during training\n(PG-19 val NLL, val passkey accuracy)",
                  color=INK, fontsize=12, x=0.01, ha="left")
-    fig.tight_layout(rect=(0, 0.03 + 0.03 * math.ceil(len(handles) / 5), 1, 0.95))
+    fig.tight_layout(rect=(0, 0.03 + 0.03 * math.ceil(len(handles) / 5), 1, 0.93))
     fig.savefig(out, dpi=160)
     plt.close(fig)
     print(f"wrote {out}")
