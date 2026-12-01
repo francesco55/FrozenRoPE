@@ -212,7 +212,7 @@ def _fake_val(run_dir: Path, nll: float, acc: float) -> None:
     run_dir.mkdir(parents=True, exist_ok=True)
     lengths = {str(L): {"nll": nll, "ppl": 2.718281828 ** nll} for L in (4096, 8192, 16384)}
     (run_dir / "val_ppl.json").write_text(json.dumps({"lengths": lengths}))
-    (run_dir / "val_passkey.json").write_text(json.dumps({"accuracy": acc, "by_length": {}}))
+    (run_dir / "val_passkey.json").write_text(json.dumps({"accuracy": acc, "by_length": {"16384": acc}}))
 
 
 def test_stages_end_to_end_with_fake_commands(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -485,3 +485,62 @@ def test_stage_script_and_wrapper_know_retest() -> None:
     assert '--prompt "${PASSKEY_PROMPT:-v1}"' in stage
     wrapper = (ROOT / "scripts" / "scc" / "pipeline.sh").read_text()
     assert 'if [[ "${1:-}" == retest ]]' in wrapper
+
+
+# ---- selection on passkey at the longest length -------------------------------------------
+
+
+def test_select_ranks_on_passkey_at_longest_length(repo: Path) -> None:
+    """New plans rank on passkey at 16k; plans without `passkey_length` keep the all-length accuracy."""
+    plan = pl.submit(_submit_args("--sweep", "train.lr=1e-2,3e-2", "--name", "t16", "--metric", "passkey",
+                                  "--no-ruler"), qsub=lambda c: "1")
+    assert plan["selection"]["passkey_length"] == 16384
+    sweep_dir = Path(plan["sweep_dir"])
+    v1, v2 = (Path(v["run_dir"]) for v in plan["variants"])
+    _fake_val(v1, 2.0, 0.9)
+    _fake_val(v2, 2.0, 0.5)
+    # v1 wins on all lengths (saturated 4k/8k), v2 wins at 16k.
+    (v1 / "val_passkey.json").write_text(json.dumps({"accuracy": 0.9, "by_length": {"4096": 1.0, "16384": 0.1}}))
+    (v2 / "val_passkey.json").write_text(json.dumps({"accuracy": 0.5, "by_length": {"4096": 0.2, "16384": 0.8}}))
+    sel = pl.stage_select(sweep_dir)
+    assert sel["best"]["run_dir"] == str(v2) and sel["passkey_length"] == 16384
+    assert sel["best"]["passkey_select"] == 0.8
+    assert "0.800" in pl.status(sweep_dir)  # passkey@16384 column
+
+    old = json.loads((sweep_dir / "plan.json").read_text())
+    del old["selection"]["passkey_length"]
+    (sweep_dir / "plan.json").write_text(json.dumps(old))
+    assert pl.stage_select(sweep_dir)["best"]["run_dir"] == str(v1)
+
+
+def test_select_fails_without_passkey_at_selection_length(repo: Path) -> None:
+    plan = pl.submit(_submit_args("--name", "t17", "--no-ruler"), qsub=lambda c: "1")
+    run_dir = Path(plan["variants"][0]["run_dir"])
+    _fake_val(run_dir, 2.0, 0.5)
+    (run_dir / "val_passkey.json").write_text(json.dumps({"accuracy": 0.5, "by_length": {"4096": 0.5}}))
+    with pytest.raises(SystemExit, match="no passkey at length 16384"):
+        pl.stage_select(Path(plan["sweep_dir"]))
+
+
+def test_combined_score_uses_passkey_at_longest_length() -> None:
+    """With equal NLL, the combined z-score follows passkey@16k, not the all-length average."""
+    rows = [
+        {"name": "a", "index": 1, "nll": 2.0, "passkey_accuracy": 0.9, "passkey_select": 0.1},
+        {"name": "b", "index": 2, "nll": 2.0, "passkey_accuracy": 0.5, "passkey_select": 0.8},
+    ]
+    assert [r["name"] for r in pl.rank_variants(rows, "combined")] == ["b", "a"]
+    old = [{k: v for k, v in r.items() if k != "passkey_select"} for r in rows]
+    assert [r["name"] for r in pl.rank_variants(old, "combined")] == ["a", "b"]
+
+
+def test_pose_sweep_from_readme_is_one_epoch(repo: Path) -> None:
+    """The README's RQ2 (PoSE) sweep: 2,000 4k chunks over 2,000 steps, validation every 250."""
+    plan = pl.submit(_submit_args(
+        "--sweep", "data.regime=pose", "--sweep", "data.seq_len=4096", "--sweep", "train.steps=2000",
+        "--sweep", "data.max_sequences=2000", "--sweep", "val.every=250", "--name", "pose1", "--no-ruler",
+    ), qsub=lambda c: "1")
+    (v,) = plan["variants"]
+    cfg = load_config(Path(v["config"]))
+    assert cfg.data.regime == "pose" and cfg.data.seq_len == 4096 and cfg.data.target_len == 16384
+    assert cfg.data.max_sequences == cfg.train.steps * cfg.train.batch_size == 2000
+    assert cfg.val.every == 250 and cfg.val.enabled

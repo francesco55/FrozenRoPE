@@ -12,7 +12,7 @@ data:
   split: train
   seq_len: 16384
   target_len: 16384
-  max_sequences: 100
+  max_sequences: 500  # = steps x batch_size: one epoch, each chunk seen once
   max_chunks_per_book: 1
 train:
   steps: 500
@@ -25,6 +25,13 @@ train:
   log_every: 10
   save_every: 100
 output_dir: outputs/rq1_learned_freq_layer
+val:  # in-training validation, ~30 s per round at 16k (PoSE sweeps: --sweep val.every=250)
+  every: 100
+  ppl_lengths: [4096, 16384]
+  ppl_max_sequences: 8
+  passkey_lengths: [16384]
+  passkey_depths: [0.0, 0.25, 0.5, 0.75, 1.0]
+  passkey_n_per_cell: 6
 wandb:
   enabled: false
   project: frozenrope

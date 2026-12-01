@@ -40,7 +40,7 @@ Branch `chore/skeleton-setup`. Update this list as steps land.
 - [x] 1. uv env (Python 3.11): `pyproject.toml`, `uv.lock`, `requirements.txt` exported via
   `uv export`. Pin verified on the real checkpoint: `uv run python scripts/check_env.py`.
 - [x] 2. `posext/models/olmo2_posext.py` + `positional.py`, all six modes.
-- [x] 3. Tests: `uv run pytest` (204 tests incl. steps 4–5, CPU, ~1.5 s).
+- [x] 3. Tests: `uv run pytest` (323 tests, 11 opt-in skips, CPU, ~5 s).
   - `tests/test_identity.py`: identity for every mode (default/contiguous/gapped positions,
     lengths 1..L, beyond L, SDPA, KV-cache generation, from_pretrained).
   - `tests/test_positional.py`: slow-band mask, yarn/pi vs stock, config guards, shapes at
@@ -81,6 +81,17 @@ Branch `chore/skeleton-setup`. Update this list as steps land.
   - Training curves: `uv run --with matplotlib python -m posext.plot_training outputs/sweeps/<...>`
     (`posext/plot_training.py`, parses the `step k/N loss=...` log lines; matplotlib not a dependency).
     Tests: `tests/test_plot_training.py` (plot test runs only with `--with matplotlib`).
+  - In-training validation (2026-11-30): `val:` config section (`posext/config.py` `ValConfig`,
+    off by default; on in the learned RQ1 configs: every 100 steps, val NLL @4k/16k on 8 seqs,
+    val passkey @16k, 30 prompts). `train.py` writes `val_history.jsonl` (on resume, rounds after
+    the checkpoint step are dropped), `snapshots/step_<k>/`, `val step k/N ...` log lines; plotted
+    as `validation.png`. `run_validation` restores train mode and the RNG (`fork_rng`): the eval
+    DataLoader draws from the global RNG and would otherwise reshuffle training data (tested).
+    Learned RQ1 configs are one epoch (`max_sequences` = `steps` = 500). Sweep selection ranks on
+    passkey at 16k (`plan.selection.passkey_length`; older plans keep all-length passkey).
+    Why: val PPL did not predict 16k passkey in the RQ1 sweeps (best-NLL run: 0.14 at 16k; two
+    runs 0.04 NLL apart: 0.10 vs 0.98), and repeating 100 chunks x5 showed no memorization.
+    Tests: `tests/test_train.py`.
 
 Notes for the remaining steps:
 - **All positional parameters live in one module, `model.model.posext`** (`PositionalEncoding`).

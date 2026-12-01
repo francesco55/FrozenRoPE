@@ -136,3 +136,48 @@ def test_plots_written(tmp_path: Path) -> None:
     pt.main([*map(str, sweeps), "--out", str(out), "--smooth", "2"])
     for f in ("loss.png", "grad_norm.png", "compare.png", "curves.csv", "summary.md"):
         assert (out / f).stat().st_size > 0, f
+
+
+# ---- in-training validation -----------------------------------------------------------------
+
+
+def _val_line(step: int, total: int, record: dict[str, float], seconds: float = 31.2) -> str:
+    """A validation line exactly as posext.train logs it."""
+    from posext.train import _format_val
+
+    return f"{STAMP}val step {step}/{total}  {_format_val(record)}  {seconds:.1f}s\n"
+
+
+def test_parse_validation_lines() -> None:
+    record = {"nll@4096": 2.81, "ppl@4096": 16.6, "nll@16384": 2.7, "ppl@16384": 14.9, "passkey": 0.5,
+              "passkey@16384": 0.5}
+    text = _log("rq1_x__lr1e-2", [1, 100], total=200) + _val_line(100, 200, record)
+    (seg,) = pt.parse_log(text)
+    assert seg["val"] == {100: pytest.approx(record)}
+    assert sorted(seg["points"]) == [1, 100]  # the val line is not a training point
+
+
+def test_sweep_validation_history_curves(tmp_path: Path) -> None:
+    """val_history.jsonl wins over log lines (resume drops stale rounds); CSV + metric order."""
+    sd = _sweep(tmp_path)
+    a = "rq1_learned_freq_temp_head__lr1e-2"
+    stale = {"nll@16384": 9.0, "passkey@16384": 0.0}
+    (sd / "logs" / "sw-train-temp_head_init0.o1.1").write_text(
+        _log(a, [1, 100, 200, 500]) + _val_line(300, 500, stale))
+    history = [{"step": s, "seconds": 30.0, "nll@4096": 2.9, "nll@16384": 3.0 - s / 1000, "passkey": 0.5,
+                "passkey@8192": 1.0, "passkey@16384": s / 500} for s in (100, 500)]
+    run_dir = sd / "runs" / a
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "val_history.jsonl").write_text("".join(json.dumps(r) + "\n" for r in history))
+    (run,) = pt.load([sd])
+    assert sorted(run.val_points) == [100, 500] and run.val_points[500]["passkey@16384"] == 1.0
+    assert pt.val_metrics([run]) == ["nll@4096", "nll@16384", "passkey@16384"]
+    pt.write_val_csv([run], tmp_path / "val.csv")
+    lines = (tmp_path / "val.csv").read_text().splitlines()
+    assert lines[0] == "group,run,label,step,metric,value" and len(lines) == 1 + 2 * 5
+    try:
+        import matplotlib  # noqa: F401
+    except ImportError:
+        return  # the plot itself runs with `uv run --with matplotlib pytest`
+    pt.plot_validation([run], tmp_path / "validation.png")
+    assert (tmp_path / "validation.png").stat().st_size > 0

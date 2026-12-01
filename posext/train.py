@@ -13,14 +13,18 @@ import logging
 import math
 import random
 import time
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import torch
 from torch.utils.data import DataLoader, TensorDataset
+from transformers import AutoTokenizer
 
 from posext.config import ExperimentConfig, load_config
 from posext.data import Collator, load_pg19_chunks
+from posext.eval.passkey import PasskeyPrompt, evaluate_passkey, generate_passkey_prompts
+from posext.eval.ppl import perplexity_on_chunks
 from posext.loss import chunked_lm_cross_entropy
 from posext.models import (
     enable_gradient_checkpointing,
@@ -33,6 +37,9 @@ from posext.models import (
 logger = logging.getLogger("posext.train")
 
 CHECKPOINT_NAME = "train_state.pt"
+VAL_HISTORY = "val_history.jsonl"  # one JSON record per validation round
+SNAPSHOT_DIR = "snapshots"  # snapshots/step_<k>/ = positional params at validation round k
+PASSKEY_NEW_TOKENS = 16  # as posext.eval.passkey's default
 DTYPES = {"bfloat16": torch.bfloat16, "float16": torch.float16, "float32": torch.float32}
 
 
@@ -82,6 +89,102 @@ def build_loader(cfg: ExperimentConfig) -> DataLoader:
         collate_fn=lambda rows: collator(torch.stack([r[0] for r in rows])),
         drop_last=False,
     )
+
+
+@dataclass
+class ValidationData:
+    """Fixed validation inputs, built once so every round scores the same chunks and prompts."""
+
+    ppl_chunks: dict[int, torch.Tensor] = field(default_factory=dict)
+    passkey_prompts: list[PasskeyPrompt] = field(default_factory=list)
+    tokenizer: Any = None
+
+
+def build_validation(cfg: ExperimentConfig) -> ValidationData | None:
+    """PG-19 validation chunks + validation passkey prompts for in-training validation (None if off)."""
+    val = cfg.val
+    if not val.enabled:
+        return None
+    data = ValidationData()
+    for length in val.ppl_lengths:
+        # Same call as posext.eval.ppl.evaluate_ppl, so these are the first chunks of the pipeline's val_ppl.
+        chunks = load_pg19_chunks("validation", length, max_sequences=val.ppl_max_sequences, seed=val.ppl_seed)
+        if chunks.numel() == 0:
+            raise RuntimeError(f"No PG-19 validation chunks for length {length}")
+        data.ppl_chunks[length] = chunks
+    if val.passkey_lengths and val.passkey_n_per_cell > 0:
+        data.tokenizer = AutoTokenizer.from_pretrained(cfg.model)
+        data.passkey_prompts = generate_passkey_prompts(
+            data.tokenizer,
+            lengths=tuple(val.passkey_lengths),
+            depths=tuple(val.passkey_depths),
+            n_per_cell=val.passkey_n_per_cell,
+            seed=val.passkey_seed,
+            prompt_version=val.passkey_prompt,
+            answer_room=PASSKEY_NEW_TOKENS,
+        )
+    return data
+
+
+def run_validation(model, data: ValidationData, cfg: ExperimentConfig, step: int) -> dict[str, Any]:
+    """One validation round; returns a flat record. Leaves the model's train/eval mode and RNG as found.
+
+    The eval helpers switch the model to eval mode (which also turns gradient checkpointing off,
+    so generation can use the KV cache) and DataLoader iterators draw from the global RNG; both
+    are restored so training continues exactly as it would without validation.
+    """
+    was_training = model.training
+    device = next(model.parameters()).device
+    t0 = time.time()
+    record: dict[str, Any] = {"step": step}
+    with torch.random.fork_rng(devices=[device] if device.type == "cuda" else []):
+        try:
+            for length, chunks in data.ppl_chunks.items():
+                stats = perplexity_on_chunks(
+                    model, chunks, chunk_size=cfg.train.logit_chunk_size, target_len=length
+                )
+                record[f"nll@{length}"] = stats["nll"]
+                record[f"ppl@{length}"] = stats["ppl"]
+            if data.passkey_prompts:
+                pk = evaluate_passkey(
+                    model,
+                    data.tokenizer,
+                    data.passkey_prompts,
+                    max_new_tokens=PASSKEY_NEW_TOKENS,
+                    prompt_version=cfg.val.passkey_prompt,
+                )
+                record["passkey"] = pk["accuracy"]
+                record.update({f"passkey@{k}": v for k, v in pk["by_length"].items()})
+        finally:
+            model.train(was_training)
+    record["seconds"] = time.time() - t0
+    return record
+
+
+def read_val_history(out_dir: Path) -> list[dict[str, Any]]:
+    """Records in val_history.jsonl (empty if none)."""
+    path = Path(out_dir) / VAL_HISTORY
+    if not path.is_file():
+        return []
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+
+def reset_val_history(out_dir: Path, keep_through_step: int | None) -> list[dict[str, Any]]:
+    """Start the history for this run: on resume keep rounds up to the checkpoint step, else none.
+
+    Rounds after the checkpoint step (job killed between a validation round and the next save)
+    are dropped: they will be recomputed from the resumed parameters.
+    """
+    kept = [] if keep_through_step is None else [
+        r for r in read_val_history(out_dir) if r["step"] <= keep_through_step
+    ]
+    (Path(out_dir) / VAL_HISTORY).write_text("".join(json.dumps(r) + "\n" for r in kept))
+    return kept
+
+
+def _format_val(record: dict[str, Any]) -> str:
+    """`key=value` pairs for the log line (posext.plot_training parses `val step k/N ...`)."""
+    return "  ".join(f"{k}={v:.4f}" for k, v in record.items() if k not in ("step", "seconds"))
 
 
 def _param_groups(model: torch.nn.Module) -> tuple[list[torch.nn.Parameter], list[torch.nn.Parameter]]:
@@ -154,13 +257,13 @@ def save_train_checkpoint(
     step: int,
     cfg: ExperimentConfig,
     counts: dict[str, Any],
+    validation: dict[str, Any] | None = None,
 ) -> None:
-    """Save positional weights + optimizer/step for resume."""
-    save_positional(
-        model,
-        out_dir,
-        extra={"experiment": cfg.to_dict(), "parameter_counts": counts, "step": step},
-    )
+    """Save positional weights + optimizer/step for resume (+ the latest validation round, if any)."""
+    extra: dict[str, Any] = {"experiment": cfg.to_dict(), "parameter_counts": counts, "step": step}
+    if validation is not None:
+        extra["validation"] = validation
+    save_positional(model, out_dir, extra=extra)
     torch.save(
         {"step": step, "optimizer": optimizer.state_dict(), "seed": cfg.train.seed},
         out_dir / CHECKPOINT_NAME,
@@ -227,7 +330,25 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
 
     loader = build_loader(cfg)
     data_iter = iter(loader)
+    epochs = cfg.train.steps * cfg.train.batch_size / len(loader.dataset)
+    logger.info("%d training chunks, %d steps x batch %d = %.2f epochs",
+                len(loader.dataset), cfg.train.steps, cfg.train.batch_size, epochs)
+    val_data = build_validation(cfg)
+    history = reset_val_history(out_dir, start_step if start_step > 0 else None) if val_data else []
     wb = maybe_init_wandb(cfg, no_wandb)
+
+    def validate(step: int) -> dict[str, Any]:
+        record = run_validation(model, val_data, cfg, step)
+        history.append(record)
+        with (out_dir / VAL_HISTORY).open("a") as f:
+            f.write(json.dumps(record) + "\n")
+        logger.info("val step %d/%d  %s  %.1fs", step, cfg.train.steps, _format_val(record), record["seconds"])
+        if cfg.val.snapshots:
+            save_positional(model, out_dir / SNAPSHOT_DIR / f"step_{step}",
+                            extra={"experiment": cfg.to_dict(), "step": step, "validation": record})
+        if wb is not None:
+            wb.log({f"val/{k}": v for k, v in record.items() if k != "step"}, step=step)
+        return record
 
     logger.info(
         "Training %s for %d steps on %s (regime=%s, seq_len=%d, target_len=%d)",
@@ -240,6 +361,8 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
     )
 
     t0 = time.time()
+    if val_data is not None and cfg.val.at_start and start_step == 0:
+        validate(0)
     running = 0.0
     for step in range(start_step + 1, cfg.train.steps + 1):
         try:
@@ -273,8 +396,11 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
             if wb is not None:
                 wb.log({"train/loss": avg, "train/ppl": ppl, "train/grad_norm": grad_norm}, step=step)
 
+        record = None
+        if val_data is not None and (step % cfg.val.every == 0 or step == cfg.train.steps):
+            record = validate(step)
         if step % cfg.train.save_every == 0 or step == cfg.train.steps:
-            save_train_checkpoint(out_dir, model, optimizer, step, cfg, counts)
+            save_train_checkpoint(out_dir, model, optimizer, step, cfg, counts, validation=record)
             logger.info("Saved checkpoint at step %d -> %s", step, out_dir)
 
     results = {
@@ -282,6 +408,7 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
         "seed": cfg.train.seed,
         "steps": cfg.train.steps,
         "parameter_counts": counts,
+        "epochs": epochs,
         "output_dir": str(out_dir),
         "seconds": time.time() - t0,
         # Peak GPU memory of this process (None on CPU/MPS), to check headroom on 40-48 GB cards.
@@ -290,6 +417,12 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
         ),
         "gpu_name": torch.cuda.get_device_name(device) if device.type == "cuda" else None,
     }
+    if val_data is not None:
+        results["validation"] = {
+            "rounds": len(history),
+            "seconds": sum(r["seconds"] for r in history),
+            "last": history[-1] if history else None,
+        }
     (out_dir / "train_summary.json").write_text(json.dumps(results, indent=2))
     if wb is not None:
         wb.summary.update(results)
