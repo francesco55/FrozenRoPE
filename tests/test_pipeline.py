@@ -273,7 +273,7 @@ def test_stages_end_to_end_with_fake_commands(repo: Path, monkeypatch: pytest.Mo
     for i in (1, 2, 3):
         pl.stage_ruler(sweep_dir, i, run=fake_run)
     assert ran == []
-    assert "lengths with results: 16384, 4096, 8192" in pl.status(sweep_dir)
+    assert "cells with results: 16384, 4096, 8192" in pl.status(sweep_dir)
 
     import posext.eval.ruler as ruler_mod
 
@@ -544,3 +544,153 @@ def test_pose_sweep_from_readme_is_one_epoch(repo: Path) -> None:
     assert cfg.data.regime == "pose" and cfg.data.seq_len == 4096 and cfg.data.target_len == 16384
     assert cfg.data.max_sequences == cfg.train.steps * cfg.train.batch_size == 2000
     assert cfg.val.every == 250 and cfg.val.enabled
+
+
+def test_ruler_batching_budget_and_task_split(repo: Path) -> None:
+    """Optional RULER settings: stored in the plan only when set (old plans stay identical),
+    forwarded to `ruler run`; --ruler-split-tasks makes one array task per length x task."""
+    plain = pl.submit(_submit_args("--name", "t7"), qsub=lambda c: "1")
+    assert not {"ruler_max_batch_tokens", "ruler_max_new_tokens", "ruler_split_tasks"} & set(plain["eval"])
+    assert pl.ruler_cells(plain) == [(n, list(pl.ruler_tasks(plain))) for n in (4096, 8192, 16384)]
+
+    calls: list[list[str]] = []
+    plan = pl.submit(_submit_args("--name", "t8", "--ruler-split-tasks", "--ruler-max-batch-tokens", "131072",
+                                  "--ruler-max-new-tokens", "64"),
+                     qsub=lambda c: calls.append(c) or str(len(calls)))
+    ruler_job = next(c for c in calls if "STAGE=ruler," in c[c.index("-v") + 1] or
+                     c[c.index("-v") + 1].endswith("STAGE=ruler"))
+    assert ruler_job[ruler_job.index("-t") + 1] == "1-24"  # 3 lengths x 8 NIAH tasks
+    cells = pl.ruler_cells(plan)
+    assert len(cells) == 24 and cells[0] == (4096, ["niah_single_1"]) and cells[-1][0] == 16384
+
+    sweep_dir = Path(plan["sweep_dir"])
+    (sweep_dir / "selection.json").write_text(json.dumps({"best": {"name": "v", "model_args": ["--pos-mode", "none"]}}))
+    ran: list[list[str]] = []
+    pl.stage_ruler(sweep_dir, 24, run=ran.append)
+    cmd = ran[0]
+    assert cmd[cmd.index("--lengths") + 1] == "16384" and cmd[cmd.index("--tasks") + 1] == "niah_multiquery"
+    assert cmd[cmd.index("--max-batch-tokens") + 1] == "131072"
+    assert cmd[cmd.index("--max-new-tokens") + 1] == "64"
+    assert cmd[cmd.index("--out") + 1].endswith("result_16384_niah_multiquery.json")
+
+
+def test_ruler_validation_plan_and_jobs(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """--metric ruler implies --ruler-val: validation data is prepared first if missing (train waits),
+    the variant jobs get 2 extra hours; plans without it stay as before (no new keys)."""
+    plain = pl.submit(_submit_args("--name", "rv0"), qsub=lambda c: "1")
+    assert "ruler_val" not in plain["eval"] and "ruler_length" not in plain["selection"]
+
+    calls: list[list[str]] = []
+    plan = pl.submit(_submit_args("--name", "rv1", "--metric", "ruler", "--sweep", "train.lr=1e-2,3e-2"),
+                     qsub=lambda c: calls.append(c) or str(100 + len(calls)))
+    assert plan["eval"]["ruler_val"] is True and plan["selection"]["ruler_length"] == 16384
+    names = [c[c.index("-N") + 1] for c in calls]
+    assert names[:2] == ["sw-rulervalprep-rv1", "sw-train-rv1"]
+    prep, train = calls[0], calls[1]
+    assert "SPLIT=validation" in prep[prep.index("-v") + 1]
+    assert train[train.index("-hold_jid") + 1] == "101"
+    assert "h_rt=8:00:00" in train
+
+    # Validation data present: no prepare job, train starts at once; --ruler-val alone works too.
+    monkeypatch.setattr(pl, "ruler_data_ready", lambda tasks, lengths, split: True)
+    monkeypatch.setattr(pl, "ruler_test_ready", lambda tasks, lengths: True)
+    calls.clear()
+    plan = pl.submit(_submit_args("--name", "rv2", "--ruler-val", "--ruler-lengths", "4096,8192"),
+                     qsub=lambda c: calls.append(c) or str(100 + len(calls)))
+    assert plan["selection"]["metric"] == "combined" and plan["selection"]["ruler_length"] == 8192
+    assert calls[0][calls[0].index("-N") + 1] == "sw-train-rv2" and "-hold_jid" not in calls[0]
+
+
+def test_ruler_data_ready_per_split(repo: Path) -> None:
+    from posext.eval.ruler import data_file, default_data_root
+    from posext.models.build import DEFAULT_MODEL
+
+    path = data_file(default_data_root(DEFAULT_MODEL), 4096, "niah_single_1", "validation")
+    path.parent.mkdir(parents=True)
+    path.write_text("")
+    path.with_suffix(".meta.json").write_text(json.dumps({"seed": 1234, "split": "validation", "num_samples": 100}))
+    assert pl.ruler_data_ready("niah_single_1", "4096", "validation")
+    assert not pl.ruler_data_ready("niah_single_1", "4096", "test")
+    assert not pl.ruler_test_ready("niah_single_1", "4096")
+
+
+def _fake_val_ruler(run_dir: Path, at16k: float, complete: bool = True) -> None:
+    run_dir.mkdir(parents=True, exist_ok=True)
+    res = {"avg": at16k + 10, "avg_by_length": {"4096": at16k + 20, "8192": at16k + 10, "16384": at16k},
+           "complete": complete}
+    (run_dir / "val_ruler.json").write_text(json.dumps(res))
+
+
+def test_variant_stage_runs_ruler_validation(repo: Path) -> None:
+    plan = pl.submit(_submit_args("--name", "rv3", "--metric", "ruler", "--ruler-max-batch-tokens", "65536"),
+                     qsub=lambda c: "1")
+    sweep_dir = Path(plan["sweep_dir"])
+    run_dir = Path(plan["variants"][0]["run_dir"])
+    _fake_val(run_dir, 3.0, 0.5)
+    (run_dir / "train_summary.json").write_text("{}")
+    ran: list[list[str]] = []
+    pl.stage_variant(sweep_dir, 1, run=ran.append)
+    (cmd,) = ran
+    assert cmd[2:4] == ["posext.eval.ruler", "run"] and cmd[cmd.index("--split") + 1] == "validation"
+    assert cmd[cmd.index("--lengths") + 1] == "4096,8192,16384" and len(cmd[cmd.index("--tasks") + 1].split(",")) == 8
+    assert cmd[cmd.index("--pred-dir") + 1] == str(run_dir / "ruler_val")
+    assert cmd[cmd.index("--out") + 1] == str(run_dir / "val_ruler.json")
+    assert cmd[cmd.index("--max-batch-tokens") + 1] == "65536"
+    assert cmd[cmd.index("--run") + 1] == str(run_dir)
+
+    _fake_val_ruler(run_dir, 30.0, complete=False)  # wall time hit mid-RULER: run again (resumes)
+    ran.clear()
+    pl.stage_variant(sweep_dir, 1, run=ran.append)
+    assert len(ran) == 1
+    _fake_val_ruler(run_dir, 30.0)
+    ran.clear()
+    pl.stage_variant(sweep_dir, 1, run=ran.append)
+    assert ran == []
+
+
+def test_select_on_ruler_validation(repo: Path) -> None:
+    """Rank on val RULER @16k; a variant with partial RULER is missing; other metrics keep working
+    and still record the RULER numbers."""
+    plan = pl.submit(_submit_args("--name", "rv4", "--metric", "ruler", "--sweep", "train.lr=1e-2,3e-2,1e-1"),
+                     qsub=lambda c: "1")
+    sweep_dir = Path(plan["sweep_dir"])
+    v1, v2, v3 = (Path(v["run_dir"]) for v in plan["variants"])
+    _fake_val(v1, 2.8, 0.9)  # best NLL and passkey ...
+    _fake_val_ruler(v1, 20.0)
+    _fake_val(v2, 3.0, 0.5)  # ... but best RULER@16k
+    _fake_val_ruler(v2, 45.0)
+    _fake_val(v3, 3.1, 0.4)
+    _fake_val_ruler(v3, 90.0, complete=False)
+    sel = pl.stage_select(sweep_dir)
+    assert sel["metric"] == "ruler" and sel["ruler_length"] == 16384
+    assert sel["best"]["name"] == plan["variants"][1]["name"] and sel["best"]["score"] == 45.0
+    assert sel["best"]["ruler_by_length"]["4096"] == 65.0
+    assert sel["missing"] == [plan["variants"][2]["name"]]
+    text = pl.status(sweep_dir)
+    assert "RULER@16384" in text and "45.00" in text and "90.00*" in text
+
+    plan = pl.submit(_submit_args("--name", "rv5", "--ruler-val", "--metric", "passkey", "--sweep",
+                                  "train.lr=1e-2,3e-2"), qsub=lambda c: "1")
+    a, b = (Path(v["run_dir"]) for v in plan["variants"])
+    _fake_val(a, 2.8, 0.9)
+    _fake_val(b, 3.0, 0.5)
+    _fake_val_ruler(b, 45.0)  # a has no RULER yet: still ranked on passkey
+    sel = pl.stage_select(Path(plan["sweep_dir"]))
+    assert sel["best"]["name"] == plan["variants"][0]["name"] and sel["missing"] == []
+    assert sel["ranking"][1]["ruler_select"] == 45.0 and "ruler_select" not in sel["ranking"][0]
+
+
+def test_rank_variants_ruler_ties_go_to_lower_nll() -> None:
+    rows = [{"index": 1, "nll": 3.0, "ruler_select": 50.0}, {"index": 2, "nll": 2.9, "ruler_select": 50.0},
+            {"index": 3, "nll": 2.0, "ruler_select": 10.0}]
+    assert [r["index"] for r in pl.rank_variants(rows, "ruler")] == [2, 1, 3]
+
+
+def test_test_ppl_count_separate_from_validation(repo: Path) -> None:
+    plan = pl.submit(_submit_args("--name", "pp1", "--test-ppl-max-sequences", "500"), qsub=lambda c: "1")
+    val, test = pl._ppl_args(plan, "validation"), pl._ppl_args(plan, "test")
+    assert val[val.index("--max-sequences") + 1] == "50" and test[test.index("--max-sequences") + 1] == "500"
+    plain = pl.submit(_submit_args("--name", "pp2"), qsub=lambda c: "1")
+    assert "test_ppl_max_sequences" not in plain["eval"]
+    test = pl._ppl_args(plain, "test")
+    assert test[test.index("--max-sequences") + 1] == "50"
