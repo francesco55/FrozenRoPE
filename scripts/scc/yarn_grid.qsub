@@ -13,6 +13,10 @@
 
 set -euo pipefail
 
+# Default: the checkout this job was submitted from (SGE sets SGE_O_WORKDIR), else your student folder.
+if [[ -z "${POSEXT_ROOT:-}" && -f "${SGE_O_WORKDIR:-}/scripts/scc/env.sh" ]]; then
+  POSEXT_ROOT="$SGE_O_WORKDIR"
+fi
 POSEXT_ROOT="${POSEXT_ROOT:-/projectnb/cs599b1/students/${USER:-$(id -un)}/FrozenRoPE}"
 cd "$POSEXT_ROOT"
 # shellcheck disable=SC1091
