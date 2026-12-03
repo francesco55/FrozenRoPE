@@ -123,14 +123,6 @@ def test_gradients_flow() -> None:
     assert all(p.grad is not None for n, p in model.named_parameters() if "q_proj" in n or "embed" in n)
 
 
-def test_config_guard() -> None:
-    base = {"name": "x", "data": {"seq_len": 32, "target_len": 32}}
-    config_from_dict({**base, "train": {"s2_attn_group": 8}})
-    for bad in (7, 12):
-        with pytest.raises(ValueError, match="s2_attn_group"):
-            config_from_dict({**base, "train": {"s2_attn_group": bad}})
-
-
 def test_train_end_to_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, offline) -> None:  # noqa: F811
     """posext.train with LongLoRA settings: S2-Attn on during the steps, off for validation."""
     pytest.importorskip("peft")
@@ -139,19 +131,19 @@ def test_train_end_to_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, offli
     calls = {"s2": 0}
     import posext.models.olmo2_posext as mod
 
-    original = mod.s2_attention
+    original = mod.s2_attention_interface
 
     def counting(*a, **k):
         calls["s2"] += 1
         return original(*a, **k)
 
-    monkeypatch.setattr(mod, "s2_attention", counting)
+    monkeypatch.setattr(mod, "s2_attention_interface", counting)
     cfg = config_from_dict({
         "name": "tiny_longlora_s2", "dtype": "float32", "attn_implementation": "sdpa", "pos": POS,
         "data": {"regime": "long", "seq_len": 32, "target_len": 32, "max_sequences": 4},
-        "train": {"steps": 2, "s2_attn_group": 8, "log_every": 1, "save_every": 2, "logit_chunk_size": 64},
-        "lora": {"enabled": True, "r": 4, "alpha": 8, "lr": 1e-3, "train_embed_norm": True,
-                 "target_modules": ["q_proj", "k_proj", "v_proj", "o_proj"]},
+        "train": {"steps": 2, "log_every": 1, "save_every": 2, "logit_chunk_size": 64},
+        "lora": {"enabled": True, "r": 4, "alpha": 8, "lr": 1e-3, "target_modules": ["q_proj", "k_proj", "v_proj", "o_proj"]},
+        "longlora": {"train_embed_norm": True, "s2_attn_group": 8},
         "val": {"every": 2, "ppl_lengths": [32], "ppl_max_sequences": 1, "passkey_n_per_cell": 0, "snapshots": False},
         "output_dir": str(tmp_path), "wandb": {"enabled": False},
     })

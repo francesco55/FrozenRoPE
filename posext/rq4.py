@@ -20,7 +20,6 @@ logger = logging.getLogger(__name__)
 
 LORA_WEIGHTS = "lora.safetensors"
 LORA_CONFIG = "lora_config.json"
-EMBED_NORM_WEIGHTS = "embed_norm.safetensors"  # LongLoRA: trained input embedding + norm weights
 DEFAULT_TARGETS = ("q_proj", "k_proj")
 # All transformer linear layers (attention + MLP). Used for "LoRA on all weights" RQ4 cells.
 ALL_LINEAR_TARGETS = (
@@ -45,9 +44,6 @@ class LoraSettings:
     target_modules: list[str] = field(default_factory=lambda: list(DEFAULT_TARGETS))
     lr: float | None = None  # None -> train.lr (set a smaller value in RQ4 configs)
     clip: float | None = None  # per-group grad clip for LoRA params; None -> with global clip
-    # LongLoRA (Chen et al., 2024): also train the input embedding and every norm weight. They
-    # share the LoRA optimizer group (lr, clip). Saved as embed_norm.safetensors.
-    train_embed_norm: bool = False
 
     def __post_init__(self) -> None:
         """Validate ranges."""
@@ -127,52 +123,15 @@ def save_lora(model: torch.nn.Module, out_dir: str | Path, settings: LoraSetting
         raise RuntimeError("lora.enabled but no LoRA parameters found on the model")
     tensors = {k: v.detach().to("cpu").contiguous() for k, v in state.items()}
     save_file(tensors, out / LORA_WEIGHTS)
-    if settings.train_embed_norm:
-        save_embed_norm(model, out)
     (out / LORA_CONFIG).write_text(json.dumps(asdict(settings), indent=2))
     return out
 
 
-def _embed_norm_params(model: torch.nn.Module) -> dict[str, torch.nn.Parameter]:
-    from posext.models.build import is_embed_norm
-
-    return {n: p for n, p in model.named_parameters() if is_embed_norm(n)}
-
-
-def save_embed_norm(model: torch.nn.Module, out_dir: str | Path) -> Path:
-    """Save the input embedding and norm weights (LongLoRA) in their training dtype."""
-    params = _embed_norm_params(model)
-    if not params:
-        raise RuntimeError("train_embed_norm but the model has no embedding / norm parameters")
-    path = Path(out_dir) / EMBED_NORM_WEIGHTS
-    save_file({n: p.detach().to("cpu").contiguous() for n, p in params.items()}, path)
-    return path
-
-
-@torch.no_grad()
-def load_embed_norm(model: torch.nn.Module, run_dir: str | Path) -> None:
-    """Load embed_norm.safetensors strictly (same names and shapes), casting to the model dtype."""
-    path = Path(run_dir) / EMBED_NORM_WEIGHTS
-    if not path.is_file():
-        raise FileNotFoundError(f"{run_dir} was trained with lora.train_embed_norm but has no {EMBED_NORM_WEIGHTS}")
-    saved, params = load_file(path), _embed_norm_params(model)
-    missing, unexpected = sorted(set(params) - set(saved)), sorted(set(saved) - set(params))
-    if missing or unexpected:
-        raise ValueError(f"Embed/norm weights mismatch: missing={missing[:5]}, unexpected={unexpected[:5]}")
-    for name, param in params.items():
-        if tuple(saved[name].shape) != tuple(param.shape):
-            raise ValueError(f"Shape mismatch for {name}: saved {tuple(saved[name].shape)}, model {tuple(param.shape)}")
-        param.copy_(saved[name].to(param.dtype))
-
-
 def load_lora_weights(model: torch.nn.Module, run_dir: str | Path) -> None:
-    """Copy saved adapter tensors (and LongLoRA embed/norm weights, if saved) into the model."""
+    """Copy saved adapter tensors into an already-injected model."""
     _, _, _, _, set_peft_model_state_dict = require_peft()
     saved = load_file(Path(run_dir) / LORA_WEIGHTS)
     set_peft_model_state_dict(model, saved)
-    cfg_path = Path(run_dir) / LORA_CONFIG
-    if cfg_path.is_file() and json.loads(cfg_path.read_text()).get("train_embed_norm"):
-        load_embed_norm(model, run_dir)
 
 
 def load_lora(model: torch.nn.Module, run_dir: str | Path) -> torch.nn.Module:

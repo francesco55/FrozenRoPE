@@ -78,6 +78,14 @@ def s2_attention(
     return out.transpose(1, 2).contiguous()
 
 
+def s2_attention_interface(module, query, key, value, attention_mask, scaling: float, **_kwargs):
+    """Same signature as the HF attention backends, so the model swaps it in during training.
+
+    The causal mask is built in; `attention_mask` is ignored (training batches are never padded).
+    """
+    return s2_attention(query, key, value, module.s2_group, scaling), None
+
+
 def s2_mask(length: int, n_heads: int, group: int) -> torch.Tensor:
     """Boolean (H, T, T) mask of which key each query may see under S2-Attn (True = attend).
 

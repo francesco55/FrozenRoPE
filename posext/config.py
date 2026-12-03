@@ -9,6 +9,7 @@ from typing import Any
 
 import yaml
 
+from posext.longlora import LongLoraSettings
 from posext.models.build import DEFAULT_MODEL
 from posext.models.positional import PosConfig
 from posext.rq4 import LoraSettings
@@ -63,13 +64,6 @@ class TrainHyperParams:
     clip_lora: float | None = None  # clip only LoRA params (RQ4)
     clip_backbone: float | None = None  # clip only backbone params (RQ4 full FT)
     full_ft: bool = False  # RQ4: train every parameter (mutually exclusive with lora)
-    # Mixed precision: every trainable weight (LoRA, LongLoRA embed/norm, full_ft backbone) is kept
-    # in float32 and the forward runs under bf16/fp16 autocast. Without it, trainable weights stay
-    # in `dtype`, and in bf16 updates smaller than ~1/256 of a weight (lr ~1e-5) round away.
-    mixed_precision: bool = False
-    # LongLoRA shifted sparse attention during training: group size in tokens (LongLoRA: seq_len/4),
-    # None = full attention. Evaluation always uses full attention.
-    s2_attn_group: int | None = None
     logit_chunk_size: int = 2048  # vocab CE in chunks to fit 16k in memory
     log_every: int = 10
     save_every: int = 100
@@ -139,6 +133,7 @@ class ExperimentConfig:
     wandb: WandbConfig = field(default_factory=WandbConfig)
     val: ValConfig = field(default_factory=ValConfig)
     lora: LoraSettings = field(default_factory=LoraSettings)
+    longlora: LongLoraSettings = field(default_factory=LongLoraSettings)  # RQ4 LongLoRA, off by default
     seed: int | None = None  # if set, overrides train.seed
 
     def __post_init__(self) -> None:
@@ -156,17 +151,13 @@ class ExperimentConfig:
             self.val = _from_dict(ValConfig, self.val)
         if isinstance(self.lora, dict):
             self.lora = _from_dict(LoraSettings, self.lora)
+        if isinstance(self.longlora, dict):
+            self.longlora = _from_dict(LongLoraSettings, self.longlora)
         if self.seed is not None:
             self.train.seed = self.seed
         if self.train.full_ft and self.lora.enabled:
             raise ValueError("train.full_ft and lora.enabled are mutually exclusive")
-        g = self.train.s2_attn_group
-        if g is not None and (g < 2 or g % 2 or self.data.seq_len % g):
-            raise ValueError(f"train.s2_attn_group must be even and divide data.seq_len={self.data.seq_len}, got {g}")
-        if self.train.mixed_precision and self.dtype == "float16":
-            raise ValueError("train.mixed_precision supports bfloat16 only (float16 would need loss scaling)")
-        if self.lora.train_embed_norm and not self.lora.enabled:
-            raise ValueError("lora.train_embed_norm needs lora.enabled: true")
+        self.longlora.validate(lora_enabled=self.lora.enabled, seq_len=self.data.seq_len, snapshots=self.val.enabled and self.val.snapshots)
         # Validate pos early so typos fail before downloading weights.
         PosConfig.from_dict(self.pos)
 
@@ -185,6 +176,8 @@ class ExperimentConfig:
             "val": asdict(self.val),
             "lora": asdict(self.lora),
             "seed": self.train.seed,
+            # Only when on, so every other config (and saved sweep plans) keep their exact dict.
+            **({"longlora": asdict(self.longlora)} if self.longlora.enabled else {}),
         }
 
 
