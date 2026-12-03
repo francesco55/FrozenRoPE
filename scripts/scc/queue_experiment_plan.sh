@@ -47,16 +47,15 @@ PREFIX="${PREFIX:-xp}"
 #   - "YaRN or PI" for the LoRA / full-FT arms (one scheme for all, so the 3 x 2 comparison holds);
 #   - which PosExt variant(s) to run alone and inside the combined arms;
 #   - learning-rate grids and sweep keys (they differ between feature/rq4-lora and feat/rq4-full-ft);
-#   - configs marked TODO do not exist yet. The script refuses to queue anything while a listed
-#     config is missing, so remove an arm or write its config first.
 # Every config must train on the same data: 500 sequences of 16k, 1 epoch (data.max_sequences =
 # train.steps = 500, batch 1), like configs/rq1/learned_freq_*.yaml.
+# LoRA / PosExt / FFT YAMLs live on feature/rq4-ruler-plan (merged from rq4-lora + ruler-eval-efficiency).
 ARMS=(
   "${PREFIX}_pos_only|configs/rq4/pos_only_temp_head_yarn.yaml|--sweep train.lr=1e-2,3e-2"
   "${PREFIX}_lora_qk_yarn|configs/rq4/lora_qk_yarn_tuned.yaml|--sweep lora.lr=1e-4,3e-4"
   "${PREFIX}_lora_qk_pos|configs/rq4/lora_temp_head_yarn.yaml|--sweep lora.lr=1e-4,3e-4"
-  "${PREFIX}_lora_all_yarn|configs/rq4/TODO_lora_all_yarn.yaml|--sweep lora.lr=1e-4,3e-4"
-  "${PREFIX}_lora_all_pos|configs/rq4/TODO_lora_all_pos.yaml|--sweep lora.lr=1e-4,3e-4"
+  "${PREFIX}_lora_all_yarn|configs/rq4/lora_all_yarn_tuned.yaml|--sweep lora.lr=1e-4,3e-4"
+  "${PREFIX}_lora_all_pos|configs/rq4/lora_all_temp_head_yarn.yaml|--sweep lora.lr=1e-4,3e-4"
   "${PREFIX}_fft_yarn|configs/rq4/fft_yarn_tuned.yaml|--sweep train.lr=1e-5,3e-5 --train-hours 10"
   "${PREFIX}_fft_pos|configs/rq4/fft_temp_head_yarn.yaml|--sweep train.lr_backbone=1e-5,3e-5 --train-hours 10"
 )

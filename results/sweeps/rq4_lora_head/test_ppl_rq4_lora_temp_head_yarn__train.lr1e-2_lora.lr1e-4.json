@@ -1,0 +1,21 @@
+{
+  "lengths": {
+    "4096": {
+      "nll": 2.8095168542861937,
+      "ppl": 16.601895146305228,
+      "tokens": 204750.0
+    },
+    "8192": {
+      "nll": 2.8308126068115236,
+      "ppl": 16.959236417743842,
+      "tokens": 409550.0
+    },
+    "16384": {
+      "nll": 2.6881581020355223,
+      "ppl": 14.704566650470168,
+      "tokens": 819150.0
+    }
+  },
+  "source": "outputs/sweeps/rq4_lora_head/runs/rq4_lora_temp_head_yarn__train.lr1e-2_lora.lr1e-4",
+  "_note": "Copied from SCC paste 2026-12-01; re-rsync for byte-identical file."
+}

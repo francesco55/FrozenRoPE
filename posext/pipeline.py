@@ -29,12 +29,12 @@ One call queues everything, chained with `-hold_jid`:
      decodes in batches (see posext/eval/ruler.py; check it with `ruler compare` first).
 
 Selection uses validation data only (PG-19 validation split, passkey seed 0); the test split
-and passkey seed 1 are touched only by the winner. Default score is the YaRN grid's combined
-z-score: NLL at the longest length + passkey accuracy at the longest length (plans from before
-2026-11-30 used passkey over all lengths, as the YaRN grid does; they keep that). Sweep hyperparameters, not seeds: picking the best seed on
-validation is not a result.
-`--metric ruler` ranks on the RULER validation average at the longest RULER length (implies
-`--ruler-val`; ties go to lower NLL).
+and passkey seed 1 are touched only by the winner. Default selection is **val passkey at the
+longest length** (16k). `--metric combined` still offers a weighted NLL+passkey z-score (plans
+from before 2026-11-30 used passkey over all lengths; they keep that). `--metric ruler` ranks
+on the RULER validation average at the longest RULER length (implies `--ruler-val`; ties go to
+lower NLL). Sweep hyperparameters, not seeds: picking the best seed on validation is not a
+result.
 
 Layout: `outputs/sweeps/<name>/` holds `plan.json`, generated `configs/`, `runs/<variant>/`
 (positional params + `val_ppl.json` / `val_passkey.json` [+ `val_ruler.json`, `ruler_val/`]), `selection.json`, `logs/` and
@@ -213,7 +213,12 @@ def expand_variants(
         if isinstance(raw.get("wandb"), dict):
             raw["wandb"]["run_name"] = name
         cfg = config_from_dict(raw)  # rejects unknown keys and bad pos settings
-        trainable = cfg.pos.get("mode", "none") not in TRAINING_FREE_MODES
+        # Training-free pos modes become trainable when LoRA or full FT is enabled (RQ4).
+        trainable = (
+            cfg.pos.get("mode", "none") not in TRAINING_FREE_MODES
+            or cfg.lora.enabled
+            or cfg.train.full_ft
+        )
         if trainable:
             if cfg.train.steps < 1:
                 raise ValueError(f"{name}: train.steps must be >= 1")
@@ -250,7 +255,14 @@ def build_plan(args: argparse.Namespace) -> tuple[dict[str, Any], list[dict[str,
         "axes": {k: v for k, v in axes},
         "variants": [asdict(v) for v in variants],
         # Passkey at the longest length: 4k/8k passkey is near 100% for most runs and would dilute it.
-        "selection": {"metric": args.metric, "ppl_length": max(lengths), "passkey_length": max(lengths)},
+        "selection": {
+            "metric": args.metric,
+            "ppl_length": max(lengths),
+            "passkey_length": max(lengths),
+            # Gradescope / #13: retrieval matters more than PPL; override with flags.
+            "nll_weight": args.nll_weight,
+            "passkey_weight": args.passkey_weight,
+        },
         "eval": {
             "ppl_lengths": lengths,
             "ppl_max_sequences": args.ppl_max_sequences,
@@ -583,32 +595,42 @@ def _select_acc(row: dict[str, Any]) -> float:
     return row.get("passkey_select", row["passkey_accuracy"])
 
 
-def rank_variants(rows: list[dict[str, Any]], metric: str) -> list[dict[str, Any]]:
+def rank_variants(
+    rows: list[dict[str, Any]],
+    metric: str,
+    *,
+    nll_weight: float = 0.25,
+    passkey_weight: float = 0.75,
+) -> list[dict[str, Any]]:
     """Add a `score` (higher is better) to each row and sort; ties go to lower NLL, then index.
 
-    With two candidates that each win one metric, `combined` is always a tie (lower NLL wins).
+    With two candidates that each win one metric under equal weights, `combined` is always a
+    tie (lower NLL wins).
 
-    `combined` is the YaRN grid's score: 0.5 * z(-NLL) + 0.5 * z(passkey accuracy), z-scores
-    over the candidates (posext.baselines.yarn_grid.combined_score). The passkey accuracy is
-    `passkey_select` when a row has it (accuracy at the plan's `passkey_length`), else the
-    accuracy over all lengths (plans written before `passkey_length` existed).
+    `combined` is a weighted mix of z(-NLL) and z(passkey) over the candidates (optional;
+    submit default is `--metric passkey`). Equal weights recover the YaRN-grid 0.5 / 0.5 score.
+    The passkey accuracy is `passkey_select` when a row has it (accuracy at the plan's
+    `passkey_length`), else the accuracy over all lengths (older plans).
 
     `ruler` ranks on `ruler_select`: the RULER validation average over tasks at the plan's
     `ruler_length` (0-100).
     """
     if metric not in METRICS:
         raise ValueError(f"metric must be one of {METRICS}, got {metric!r}")
+    if nll_weight < 0 or passkey_weight < 0 or nll_weight + passkey_weight <= 0:
+        raise ValueError(f"need non-negative weights with positive sum, got {nll_weight}, {passkey_weight}")
     if metric == "combined":
         z_nll = _zscores([-r["nll"] for r in rows])
         z_acc = _zscores([_select_acc(r) for r in rows])
-        scores = [0.5 * a + 0.5 * b for a, b in zip(z_nll, z_acc)]
+        w = nll_weight + passkey_weight
+        scores = [(nll_weight * a + passkey_weight * b) / w for a, b in zip(z_nll, z_acc)]
     elif metric == "ppl":
         scores = [-r["nll"] for r in rows]
     elif metric == "ruler":
         scores = [r["ruler_select"] for r in rows]
     else:
         scores = [_select_acc(r) for r in rows]
-    # Round so exact ties (e.g. two candidates that each win one metric: z = +1 / -1 and -1 / +1)
+    # Round so exact ties (e.g. two candidates that each win one metric under equal weights)
     # reach the tie-breakers instead of being decided by float noise around 0.
     ranked = [{**r, "score": round(s, 9)} for r, s in zip(rows, scores)]
     ranked.sort(key=lambda r: (-r["score"], r["nll"], r["index"]))
@@ -652,10 +674,15 @@ def stage_select(sweep_dir: Path) -> dict[str, Any]:
         logger.warning("No validation results for %d variant(s): %s (see logs/)", len(missing), missing)
     if not rows:
         raise SystemExit(f"No variant of {plan['name']} finished validation; nothing to select")
-    ranked = rank_variants(rows, plan["selection"]["metric"])
+    sel = plan["selection"]
+    nll_w = float(sel.get("nll_weight", 0.25))
+    pk_w = float(sel.get("passkey_weight", 0.75))
+    ranked = rank_variants(rows, sel["metric"], nll_weight=nll_w, passkey_weight=pk_w)
     selection = {
         "sweep": plan["name"],
-        "metric": plan["selection"]["metric"],
+        "metric": sel["metric"],
+        "nll_weight": nll_w,
+        "passkey_weight": pk_w,
         "ppl_length": int(length),
         "passkey_length": pk_length,
         "ruler_length": ruler_length,
@@ -904,7 +931,24 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     sp.add_argument("--sweep", action="append", default=[], metavar="KEY=V1,V2",
                     help="dotted config key and values; repeat for a grid (e.g. train.lr=1e-3,3e-2)")
     sp.add_argument("--name", default=None, help="sweep name (default: the config's name)")
-    sp.add_argument("--metric", default="combined", choices=METRICS, help="validation selection score")
+    sp.add_argument(
+        "--metric",
+        default="passkey",
+        choices=METRICS,
+        help="validation selection score (default: passkey@16k; combined = weighted NLL+passkey z-score)",
+    )
+    sp.add_argument(
+        "--nll-weight",
+        type=float,
+        default=0.25,
+        help="weight on z(-NLL) when --metric combined (default 0.25; use 0.5 for YaRN-grid equal mix)",
+    )
+    sp.add_argument(
+        "--passkey-weight",
+        type=float,
+        default=0.75,
+        help="weight on z(passkey@16k) when --metric combined (default 0.75)",
+    )
     sp.add_argument("--ppl-lengths", default="4096,8192,16384")
     sp.add_argument("--ppl-max-sequences", type=int, default=50, help="PG-19 chunks per length (validation and test)")
     sp.add_argument("--test-ppl-max-sequences", type=int, default=None,

@@ -43,6 +43,7 @@ MODEL_FACTS: dict[str, Any] = {
 
 POSITIONAL_PREFIX = "model.posext."
 WEIGHTS_FILE = "positional.safetensors"
+FULL_WEIGHTS_FILE = "full.safetensors"  # RQ4 full fine-tuning: non-posext, non-LoRA backbone
 CONFIG_FILE = "positional_config.json"
 FORMAT_VERSION = 1
 
@@ -98,15 +99,32 @@ def load_model(
 
 def is_positional(name: str) -> bool:
     """Whether a parameter name (from model.named_parameters()) is a positional parameter."""
-    return name.startswith(POSITIONAL_PREFIX)
+    return name.startswith(POSITIONAL_PREFIX) or ".posext." in name
 
 
-def freeze_backbone(model: torch.nn.Module) -> list[str]:
-    """Only positional parameters train; returns their names."""
+def is_lora(name: str) -> bool:
+    """Whether a parameter name is a LoRA adapter weight (RQ4)."""
+    return "lora_" in name
+
+
+def freeze_backbone(
+    model: torch.nn.Module, *, train_lora: bool = False, full_ft: bool = False
+) -> list[str]:
+    """Choose which parameters train; returns their names.
+
+    Default: positional only. With `train_lora`, also LoRA adapters. With `full_ft`, every
+    parameter (RQ4 full backbone fine-tuning). `full_ft` and `train_lora` must not both be set.
+    """
+    if full_ft and train_lora:
+        raise ValueError("full_ft and train_lora are mutually exclusive")
     trainable = []
     for name, param in model.named_parameters():
-        param.requires_grad_(is_positional(name))
-        if is_positional(name):
+        if full_ft:
+            keep = True
+        else:
+            keep = is_positional(name) or (train_lora and is_lora(name))
+        param.requires_grad_(keep)
+        if keep:
             trainable.append(name)
     return trainable
 
@@ -148,8 +166,51 @@ def enable_gradient_checkpointing(model: Olmo2PosExtForCausalLM) -> None:
 # ---- saving and loading trained positional parameters --------------------------------
 
 
+def save_full(model: Olmo2PosExtForCausalLM, out_dir: str | Path) -> Path:
+    """Save backbone weights (everything except posext and LoRA) for RQ4 full fine-tuning.
+
+    Keeps each tensor's training dtype (bf16 in the usual SCC runs, ~2 GB). Posext stays in
+    `positional.safetensors` (fp32).
+    """
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    tensors = {
+        name: param.detach().to("cpu").contiguous()
+        for name, param in model.named_parameters()
+        if not is_positional(name) and not is_lora(name)
+    }
+    if not tensors:
+        raise RuntimeError("save_full found no backbone parameters")
+    save_file(tensors, out / FULL_WEIGHTS_FILE)
+    return out
+
+
+@torch.no_grad()
+def load_full(model: Olmo2PosExtForCausalLM, run_dir: str | Path) -> None:
+    """Load backbone weights written by save_full (strict on keys and shapes)."""
+    path = Path(run_dir) / FULL_WEIGHTS_FILE
+    if not path.is_file():
+        raise FileNotFoundError(path)
+    saved = load_file(path)
+    params = {
+        n: p for n, p in model.named_parameters() if not is_positional(n) and not is_lora(n)
+    }
+    missing, unexpected = sorted(set(params) - set(saved)), sorted(set(saved) - set(params))
+    if missing or unexpected:
+        raise ValueError(f"Full weights mismatch: missing={missing[:5]}..., unexpected={unexpected[:5]}...")
+    for name, param in params.items():
+        if tuple(saved[name].shape) != tuple(param.shape):
+            raise ValueError(f"Shape mismatch for {name}: saved {tuple(saved[name].shape)}, model {tuple(param.shape)}")
+        param.copy_(saved[name].to(dtype=param.dtype))
+
+
 def save_positional(model: Olmo2PosExtForCausalLM, out_dir: str | Path, extra: dict[str, Any] | None = None) -> Path:
-    """Save only the positional parameters plus the config needed to rebuild the model."""
+    """Save positional parameters (+ LoRA / full backbone when those RQ4 modes are on).
+
+    Always writes `positional.safetensors` (may be empty for yarn/pi) and
+    `positional_config.json`. With LoRA, also `lora.safetensors`. With `extra["full_ft"]`,
+    also `full.safetensors` (backbone).
+    """
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     tensors = {n: p.detach().to("cpu", torch.float32).contiguous() for n, p in model.posext.named_parameters()}
@@ -161,6 +222,13 @@ def save_positional(model: Olmo2PosExtForCausalLM, out_dir: str | Path, extra: d
         **(extra or {}),
     }
     (out / CONFIG_FILE).write_text(json.dumps(meta, indent=2))
+    lora_cfg = (extra or {}).get("lora")
+    if lora_cfg and lora_cfg.get("enabled"):
+        from posext.rq4 import LoraSettings, save_lora
+
+        save_lora(model, out, LoraSettings(**lora_cfg))
+    if (extra or {}).get("full_ft"):
+        save_full(model, out)
     return out
 
 
@@ -207,7 +275,7 @@ def load_trained(
     attn_implementation: str = "sdpa",
     device: str | torch.device | None = None,
 ) -> Olmo2PosExtForCausalLM:
-    """Rebuild a trained model: base checkpoint + saved positional config and parameters."""
+    """Rebuild a trained model: base + positional (+ LoRA and/or full backbone if present)."""
     meta = read_positional_config(run_dir)
     model = load_model(
         base_model or meta["base_model"],
@@ -217,4 +285,9 @@ def load_trained(
         device=device,
     )
     load_positional(model, run_dir)
+    if (Path(run_dir) / FULL_WEIGHTS_FILE).is_file() or meta.get("full_ft"):
+        load_full(model, run_dir)
+    from posext.rq4 import load_lora
+
+    load_lora(model, run_dir)
     return model

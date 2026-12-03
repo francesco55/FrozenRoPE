@@ -134,7 +134,7 @@ def test_plots_written(tmp_path: Path) -> None:
         sweeps.append(sd)
     out = tmp_path / "plots"
     pt.main([*map(str, sweeps), "--out", str(out), "--smooth", "2"])
-    for f in ("loss.png", "grad_norm.png", "compare.png", "curves.csv", "summary.md"):
+    for f in ("loss.png", "grad_norm.png", "compare.png", "train_val.png", "curves.csv", "summary.md"):
         assert (out / f).stat().st_size > 0, f
 
 
@@ -181,3 +181,37 @@ def test_sweep_validation_history_curves(tmp_path: Path) -> None:
         return  # the plot itself runs with `uv run --with matplotlib pytest`
     pt.plot_validation([run], tmp_path / "validation.png")
     assert (tmp_path / "validation.png").stat().st_size > 0
+    pt.plot_train_val_loss([run], window=1, out=tmp_path / "train_val.png")
+    assert (tmp_path / "train_val.png").stat().st_size > 0
+
+
+def test_attach_test_results_and_plot(tmp_path: Path) -> None:
+    sd = _sweep(tmp_path)
+    a = "rq1_learned_freq_temp_head__lr3e-2"  # selected in _sweep
+    (sd / "logs" / "sw-train-temp_head_init0.o1.2").write_text(_log(a, [1, 10, 500]))
+    results = tmp_path / "results" / "sweeps" / "temp_head_init0"
+    results.mkdir(parents=True)
+    (results / f"test_ppl_{a}.json").write_text(json.dumps({
+        "lengths": {
+            "4096": {"nll": 2.8, "ppl": 16.4},
+            "16384": {"nll": 2.7, "ppl": 14.9},
+        }
+    }))
+    (results / f"test_passkey_{a}.json").write_text(json.dumps({
+        "accuracy": 1.0, "by_length": {"4096": 1.0, "8192": 1.0, "16384": 1.0}
+    }))
+    # Point the plan at this fake results dir.
+    plan = json.loads((sd / "plan.json").read_text())
+    plan["results_dir"] = str(results)
+    (sd / "plan.json").write_text(json.dumps(plan))
+    runs = {r.name: r for r in pt.load([sd])}
+    assert runs[a].test_ppl["16384"] == pytest.approx(14.9)
+    assert runs[a].test_nll["16384"] == pytest.approx(2.7)
+    assert runs[a].test_passkey["16384"] == pytest.approx(1.0)
+    assert "test PPL 16k" in pt.summary_table(list(runs.values()))
+    try:
+        import matplotlib  # noqa: F401
+    except ImportError:
+        return
+    pt.plot_test_metrics(list(runs.values()), tmp_path / "test.png")
+    assert (tmp_path / "test.png").stat().st_size > 0

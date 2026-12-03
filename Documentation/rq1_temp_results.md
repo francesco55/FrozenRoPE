@@ -1,5 +1,7 @@
 # RQ1: learned frequencies + temperature (overnight run, 2026-11-12)
 
+Living cross-RQ summary (incl. PoSE + RQ4 LoRA): [`findings.md`](findings.md).
+
 **Setup.** Frozen OLMo-2-1B; only positional parameters trained (`learned_freq_temp`, AdaScale
 temperature). 3 granularities (shared / layer / head) × start (`a = 0` or YaRN, incl. YaRN's
 attention scaling) × lr {1e-2, 3e-2} = 12 runs: 500 steps, one 16k PG-19 sequence per step

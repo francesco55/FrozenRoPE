@@ -113,6 +113,11 @@ def test_eval_model_args_values_and_rejection() -> None:
         pl.eval_model_args({"mode": "pi", "native_len": 2048}, "m")
 
 
+def test_submit_default_metric_is_passkey(repo: Path) -> None:
+    plan = pl.submit(_submit_args("--name", "metric_default", "--no-ruler", "--dry-run"), qsub=lambda c: "1")
+    assert plan["selection"]["metric"] == "passkey"
+
+
 def test_rank_variants_metrics() -> None:
     rows = [
         {"index": 1, "nll": 3.00, "passkey_accuracy": 0.50},
@@ -121,9 +126,10 @@ def test_rank_variants_metrics() -> None:
     ]
     assert [r["index"] for r in pl.rank_variants(rows, "ppl")] == [2, 3, 1]
     assert [r["index"] for r in pl.rank_variants(rows, "passkey")] == [3, 1, 2]
-    combined = pl.rank_variants(rows, "combined")
+    # Equal weights recover the YaRN-grid formula; default (0.25/0.75) still picks the passkey leader.
+    combined = pl.rank_variants(rows, "combined", nll_weight=0.5, passkey_weight=0.5)
     assert combined[0]["index"] == 3
-    # Same formula as the YaRN grid.
+    assert pl.rank_variants(rows, "combined")[0]["index"] == 3
     from posext.baselines.yarn_grid import combined_score
 
     nlls, accs = [r["nll"] for r in rows], [r["passkey_accuracy"] for r in rows]
@@ -378,15 +384,17 @@ def test_old_plans_without_model_args_still_work() -> None:
 
 
 def test_combined_tie_goes_to_lower_nll() -> None:
-    """Regression (SCC smoke run): two candidates that each win one metric tie exactly; float
-    noise used to pick the higher-NLL one."""
+    """Regression (SCC smoke run): two candidates that each win one metric tie exactly under
+    equal weights; float noise used to pick the higher-NLL one. Passkey-heavy defaults break
+    the tie toward retrieval instead."""
     rows = [
         {"index": 1, "nll": 5.9947, "passkey_accuracy": 0.333},
         {"index": 2, "nll": 5.8091, "passkey_accuracy": 0.133},
     ]
-    ranked = pl.rank_variants(rows, "combined")
+    ranked = pl.rank_variants(rows, "combined", nll_weight=0.5, passkey_weight=0.5)
     assert ranked[0]["score"] == ranked[1]["score"] == 0.0
     assert ranked[0]["index"] == 2
+    assert pl.rank_variants(rows, "combined")[0]["index"] == 1  # default: passkey-weighted
 
 
 def test_status_no_ruler(repo: Path) -> None:
@@ -597,7 +605,7 @@ def test_ruler_validation_plan_and_jobs(repo: Path, monkeypatch: pytest.MonkeyPa
     calls.clear()
     plan = pl.submit(_submit_args("--name", "rv2", "--ruler-val", "--ruler-lengths", "4096,8192"),
                      qsub=lambda c: calls.append(c) or str(100 + len(calls)))
-    assert plan["selection"]["metric"] == "combined" and plan["selection"]["ruler_length"] == 8192
+    assert plan["selection"]["metric"] == "passkey" and plan["selection"]["ruler_length"] == 8192
     assert calls[0][calls[0].index("-N") + 1] == "sw-train-rv2" and "-hold_jid" not in calls[0]
 
 

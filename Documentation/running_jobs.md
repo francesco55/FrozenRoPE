@@ -9,13 +9,12 @@
   on one pinned GPU type (scaling), not FLOPs. Selection on validation RULER @16k (2,400 samples).
   In-training passkey @16k only (100 prompts); passkey 500 per length and test PPL 500 per length
   at the end. RULER keeps its 128-token budget, batch size 1 (batching was measured: no speedup).
-- **Yours to decide:** YaRN or PI for the LoRA / full-FT arms (one scheme for all), which PosExt
-  variant(s), learning-rate grids, and one full fine-tuning implementation (`feature/rq4-lora`
-  trains the backbone in bf16; `feat/rq4-full-ft` keeps fp32 master weights). The two LoRA
-  all-linear configs don't exist yet (`TODO_*.yaml` in the queue script).
-- **Code:** the queue script, RULER validation, cost logging and shared-folder support are on
-  `feature/ruler-eval-efficiency`; the LoRA / full-FT code is on the RQ4 branches. The shared
-  checkout needs a branch with both. Until then it runs `main`, so before any job there:
+- **Decided for this queue:** YaRN (grid-tuned) for the training-free RoPE arms; PosExt =
+  per-head freq+temp from YaRN init (`learned_freq_temp` / `head` / AdaScale). Full FT is the
+  bf16 backbone path from `feature/rq4-lora` (not the fp32-master `feat/rq4-full-ft` branch).
+  LoRA all-linear configs: `lora_all_yarn_tuned.yaml`, `lora_all_temp_head_yarn.yaml`.
+- **Code:** use `feature/rq4-ruler-plan` in the shared checkout (RULER-efficiency queue + RQ4
+  LoRA/FFT). Before any job:
   `export POSEXT_DATA_CACHE=/projectnb/cs599b1/projects/FrozenRoPE/posext_data POSEXT_RULER_ROOT=/projectnb/cs599b1/projects/FrozenRoPE/RULER`.
 - **Cost:** about 60-75 GPU-hours for every arm (2 learning rates each) + baselines; most of it is
   RULER (about 3.5 GPU-h test + 0.7 GPU-h validation per model).

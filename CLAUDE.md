@@ -92,7 +92,8 @@ Branch `chore/skeleton-setup`. Update this list as steps land.
     `test_pipeline.py`, `test_train.py`, `test_ruler.py`, `test_tradeoff.py`.
 - [x] 8. `posext/baselines/yarn_grid.py` (val PPL @16k + val passkey → combined z-score).
 - [x] 9. `scripts/scc/{train,eval,yarn_grid}.qsub` (placeholders) + README run instructions.
-  RQ4 stub: `posext/rq4.py`.
+  RQ4 LoRA: `posext/rq4.py` + `configs/rq4/` (peft on W_Q/W_K; `uv sync --extra lora`).
+  Full backbone FT still TODO.
   - Overnight pipeline: `scripts/scc/pipeline.sh <config> --sweep key=v1,v2` (`posext/pipeline.py`,
     `scripts/scc/sweep_stage.qsub`): train array -> val PPL/passkey -> select -> test PPL/passkey +
     RULER (array, one job per length) -> merge, chained with `-hold_jid`. Baselines (none/pi/yarn)
@@ -110,8 +111,8 @@ Branch `chore/skeleton-setup`. Update this list as steps land.
     DataLoader draws from the global RNG and would otherwise reshuffle training data (tested).
     Learned RQ1 configs are one epoch (`max_sequences` = `steps` = 500). Sweep selection ranks on
     passkey at 16k (`plan.selection.passkey_length`; older plans keep all-length passkey).
-    **Open team decision:** the exact PPL/passkey weighting for selection (README, Selection);
-    combined z-score is the interim default, don't treat it as settled.
+    **Selection default:** val passkey@16k (`--metric passkey`). Combined NLL+passkey z-score
+    remains available via `--metric combined` (weights still configurable).
     Why: val PPL did not predict 16k passkey in the RQ1 sweeps (best-NLL run: 0.14 at 16k; two
     runs 0.04 NLL apart: 0.10 vs 0.98), and repeating 100 chunks x5 showed no memorization.
     Tests: `tests/test_train.py`.
