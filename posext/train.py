@@ -12,6 +12,7 @@ import json
 import logging
 import math
 import random
+import statistics
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -258,16 +259,63 @@ def save_train_checkpoint(
     cfg: ExperimentConfig,
     counts: dict[str, Any],
     validation: dict[str, Any] | None = None,
+    train_seconds: float | None = None,
 ) -> None:
-    """Save positional weights + optimizer/step for resume (+ the latest validation round, if any)."""
+    """Save positional weights + optimizer/step for resume (+ the latest validation round, if any).
+
+    `train_seconds` (optimizer-step time so far, all resumes) is kept so the cost survives a resume.
+    """
     extra: dict[str, Any] = {"experiment": cfg.to_dict(), "parameter_counts": counts, "step": step}
     if validation is not None:
         extra["validation"] = validation
     save_positional(model, out_dir, extra=extra)
-    torch.save(
-        {"step": step, "optimizer": optimizer.state_dict(), "seed": cfg.train.seed},
-        out_dir / CHECKPOINT_NAME,
-    )
+    state: dict[str, Any] = {"step": step, "optimizer": optimizer.state_dict(), "seed": cfg.train.seed}
+    if train_seconds is not None:
+        state["train_seconds"] = train_seconds
+    torch.save(state, out_dir / CHECKPOINT_NAME)
+
+
+WARMUP_STEPS_UNTIMED = 5  # first steps of a process (allocator, kernel autotuning) left out of s/step
+
+
+def cost_summary(
+    cfg: ExperimentConfig,
+    counts: dict[str, Any],
+    *,
+    step_times: list[float],
+    train_seconds: float | None,
+    start_step: int,
+    gpu_name: str | None,
+) -> dict[str, Any]:
+    """Training cost, for the efficiency table and the scaling figure (Documentation/handoff.md).
+
+    - `train_seconds` / `gpu_hours`: optimizer-step time over every resume, validation rounds and
+      model loading excluded. Steps redone after a resume count once (work lost to a killed job
+      is not counted). None if the run resumed from a checkpoint written before this field existed.
+    - `steady_s_per_step`: median step time of this process after its first steps; compare across
+      runs only on the same `gpu_name` (step time differs ~1.5x across SCC GPU types).
+    - `tokens_seen`: training tokens over all steps (sequence length x batch x steps; under PoSE
+      the sequences are short and only positions reach the target length).
+    """
+    timed = step_times[WARMUP_STEPS_UNTIMED:] if len(step_times) > 2 * WARMUP_STEPS_UNTIMED else step_times
+    tokens_per_step = cfg.train.batch_size * cfg.data.seq_len
+    return {
+        "mode": cfg.pos.get("mode", "none"),
+        "trainable_parameters": counts.get("trainable"),
+        "regime": cfg.data.regime,
+        "seq_len": cfg.data.seq_len,
+        "target_len": cfg.data.target_len,
+        "batch_size": cfg.train.batch_size,
+        "steps": cfg.train.steps,
+        "tokens_per_step": tokens_per_step,
+        "tokens_seen": tokens_per_step * cfg.train.steps,
+        "train_seconds": None if train_seconds is None else round(train_seconds, 2),
+        "gpu_hours": None if train_seconds is None else round(train_seconds / 3600, 4),
+        "steady_s_per_step": round(statistics.median(timed), 4) if timed else None,
+        "steps_timed": len(timed),
+        "resumed_from_step": start_step,
+        "gpu_name": gpu_name,
+    }
 
 
 def maybe_init_wandb(cfg: ExperimentConfig, disabled: bool) -> Any:
@@ -319,6 +367,7 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
     optimizer = build_optimizer(model, cfg)
 
     start_step = 0
+    train_seconds: float | None = 0.0
     if resume and (out_dir / CHECKPOINT_NAME).exists():
         state = torch.load(out_dir / CHECKPOINT_NAME, map_location="cpu")
         from posext.models import load_positional
@@ -326,6 +375,7 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
         load_positional(model, out_dir)
         optimizer.load_state_dict(state["optimizer"])
         start_step = int(state["step"])
+        train_seconds = state.get("train_seconds")  # None: checkpoint from before cost logging
         logger.info("Resumed from step %d", start_step)
 
     loader = build_loader(cfg)
@@ -364,7 +414,9 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
     if val_data is not None and cfg.val.at_start and start_step == 0:
         validate(0)
     running = 0.0
+    step_times: list[float] = []
     for step in range(start_step + 1, cfg.train.steps + 1):
+        t_step = time.perf_counter()
         try:
             batch = next(data_iter)
         except StopIteration:
@@ -379,7 +431,10 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
         grad_norm = clip_gradients(model, cfg)
         optimizer.step()
 
-        running += float(loss.item())
+        running += float(loss.item())  # synchronizes with the GPU, so the step time below is real
+        step_times.append(time.perf_counter() - t_step)
+        if train_seconds is not None:
+            train_seconds += step_times[-1]
         if step % cfg.train.log_every == 0 or step == 1:
             avg = running / min(step - start_step, cfg.train.log_every)
             running = 0.0
@@ -400,9 +455,11 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
         if val_data is not None and (step % cfg.val.every == 0 or step == cfg.train.steps):
             record = validate(step)
         if step % cfg.train.save_every == 0 or step == cfg.train.steps:
-            save_train_checkpoint(out_dir, model, optimizer, step, cfg, counts, validation=record)
+            save_train_checkpoint(out_dir, model, optimizer, step, cfg, counts, validation=record,
+                                  train_seconds=train_seconds)
             logger.info("Saved checkpoint at step %d -> %s", step, out_dir)
 
+    gpu_name = torch.cuda.get_device_name(device) if device.type == "cuda" else None
     results = {
         "name": cfg.name,
         "seed": cfg.train.seed,
@@ -415,7 +472,9 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
         "peak_gpu_memory_gb": (
             round(torch.cuda.max_memory_allocated(device) / 2**30, 2) if device.type == "cuda" else None
         ),
-        "gpu_name": torch.cuda.get_device_name(device) if device.type == "cuda" else None,
+        "gpu_name": gpu_name,
+        "cost": cost_summary(cfg, counts, step_times=step_times, train_seconds=train_seconds,
+                             start_step=start_step, gpu_name=gpu_name),
     }
     if val_data is not None:
         results["validation"] = {
