@@ -107,22 +107,47 @@ def is_lora(name: str) -> bool:
     return "lora_" in name
 
 
+def is_embed_norm(name: str) -> bool:
+    """Input embedding or any RMSNorm weight (LongLoRA trains these next to the adapters).
+
+    OLMo-2: `model.embed_tokens`, per layer `q_norm`, `k_norm`, `post_attention_layernorm`,
+    `post_feedforward_layernorm`, and the final `model.norm`. Not `lm_head` (untied in OLMo-2;
+    LongLoRA opens only the input embedding).
+    """
+    if is_lora(name) or is_positional(name):
+        return False
+    module = name.rsplit(".", 1)[0]
+    return module.endswith("embed_tokens") or module.rsplit(".", 1)[-1].endswith("norm")
+
+
 def freeze_backbone(
-    model: torch.nn.Module, *, train_lora: bool = False, full_ft: bool = False
+    model: torch.nn.Module,
+    *,
+    train_lora: bool = False,
+    full_ft: bool = False,
+    train_embed_norm: bool = False,
 ) -> list[str]:
     """Choose which parameters train; returns their names.
 
-    Default: positional only. With `train_lora`, also LoRA adapters. With `full_ft`, every
-    parameter (RQ4 full backbone fine-tuning). `full_ft` and `train_lora` must not both be set.
+    Default: positional only. With `train_lora`, also LoRA adapters. With `train_embed_norm`
+    (LongLoRA, needs `train_lora`), also the input embedding and every norm weight. With
+    `full_ft`, every parameter (RQ4 full backbone fine-tuning). `full_ft` and `train_lora`
+    must not both be set.
     """
     if full_ft and train_lora:
         raise ValueError("full_ft and train_lora are mutually exclusive")
+    if train_embed_norm and not train_lora:
+        raise ValueError("train_embed_norm is a LoRA option (LongLoRA); set train_lora too")
     trainable = []
     for name, param in model.named_parameters():
         if full_ft:
             keep = True
         else:
-            keep = is_positional(name) or (train_lora and is_lora(name))
+            keep = (
+                is_positional(name)
+                or (train_lora and is_lora(name))
+                or (train_embed_norm and is_embed_norm(name))
+            )
         param.requires_grad_(keep)
         if keep:
             trainable.append(name)

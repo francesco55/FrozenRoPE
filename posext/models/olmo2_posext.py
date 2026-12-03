@@ -11,6 +11,7 @@
 #   an optional per-head query temperature. QK-norm stays before the rotation, and the stock
 #   attention backend (eager / SDPA / FlashAttention) runs after it.
 # - Classes renamed Olmo2* -> Olmo2PosExt* where they changed.
+# - Optional LongLoRA shifted sparse attention in training mode (`s2_group`, s2attn.py).
 # - Docstrings and brief comments added for readability.
 """OLMo-2 with configurable, learnable positional parameters (posext)."""
 
@@ -34,6 +35,7 @@ from transformers.utils import can_return_tuple
 from transformers.utils.generic import TransformersKwargs, check_model_inputs
 
 from .positional import PosConfig, PositionalEncoding, apply_rotary
+from .s2attn import s2_attention
 
 
 # posext: config with the positional block.
@@ -156,6 +158,10 @@ class Olmo2PosExtAttention(nn.Module):
         # submodule, because one PositionalEncoding is shared by all layers and is registered once
         # on the backbone (model.model.posext).
         object.__setattr__(self, "_posext", None)
+        # posext: LongLoRA's shifted sparse attention group size (tokens), set by
+        # s2attn.set_s2_attn for training. Used only in training mode, never to decode new tokens
+        # against cached ones.
+        self.s2_group: Optional[int] = None
 
     def forward(
         self,
@@ -202,17 +208,23 @@ class Olmo2PosExtAttention(nn.Module):
         if self.config._attn_implementation != "eager":
             attention_interface = ALL_ATTENTION_FUNCTIONS[self.config._attn_implementation]
 
-        attn_output, attn_weights = attention_interface(
-            self,
-            query_states,
-            key_states,
-            value_states,
-            attention_mask,
-            dropout=0.0 if not self.training else self.attention_dropout,
-            scaling=self.scaling,
-            position_ids=position_ids,
-            **kwargs,
-        )
+        if self.s2_group is not None and self.training and key_states.shape[-2] == query_states.shape[-2]:
+            # posext: LongLoRA S2-Attn in training mode (never while decoding after cached tokens;
+            # no padding mask: training batches are never padded).
+            attn_output = s2_attention(query_states, key_states, value_states, self.s2_group, self.scaling)
+            attn_weights = None
+        else:
+            attn_output, attn_weights = attention_interface(
+                self,
+                query_states,
+                key_states,
+                value_states,
+                attention_mask,
+                dropout=0.0 if not self.training else self.attention_dropout,
+                scaling=self.scaling,
+                position_ids=position_ids,
+                **kwargs,
+            )
 
         # (B, T, H, D) -> (B, T, H*D) -> output projection
         attn_output = attn_output.reshape(*input_shape, -1).contiguous()

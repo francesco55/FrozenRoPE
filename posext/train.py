@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import logging
 import math
@@ -34,7 +35,8 @@ from posext.models import (
     log_parameter_counts,
     save_positional,
 )
-from posext.models.build import is_lora, is_positional, load_full
+from posext.models.build import is_embed_norm, is_lora, is_positional, load_full
+from posext.models.s2attn import set_s2_attn
 from posext.rq4 import apply_lora
 
 logger = logging.getLogger("posext.train")
@@ -198,13 +200,18 @@ def _param_groups(
     list[torch.nn.Parameter],
     list[torch.nn.Parameter],
 ]:
-    """Split trainable params into freq / temperature / LoRA / backbone (per-group clip/LR)."""
+    """Split trainable params into freq / temperature / LoRA / backbone (per-group clip/LR).
+
+    With LoRA, trainable embedding / norm weights (LongLoRA) go to the LoRA group; under
+    full_ft (no adapters) they are backbone like every other weight.
+    """
     freq, temp, lora, backbone = [], [], [], []
+    has_adapters = any(is_lora(n) for n, _ in model.named_parameters())
     for name, param in model.named_parameters():
         if not param.requires_grad:
             continue
-        if is_lora(name):
-            lora.append(param)
+        if is_lora(name) or (has_adapters and is_embed_norm(name)):
+            lora.append(param)  # LongLoRA's embedding / norms share the adapter group
             continue
         if not is_positional(name):
             backbone.append(param)
@@ -278,6 +285,27 @@ def clip_gradients(model: torch.nn.Module, cfg: ExperimentConfig) -> float:
         params = [p for p in model.parameters() if p.requires_grad]
         total_norm = float(torch.nn.utils.clip_grad_norm_(params, cfg.train.grad_clip))
     return total_norm
+
+
+def upcast_trainable(model: torch.nn.Module) -> list[str]:
+    """Keep every trainable weight in float32 (the master copy); frozen weights keep their dtype.
+
+    Positional params are float32 already. Returns the names of the tensors that were cast.
+    """
+    cast = []
+    for name, param in model.named_parameters():
+        if param.requires_grad and param.dtype != torch.float32:
+            param.data = param.data.float()
+            cast.append(name)
+    return cast
+
+
+def autocast_context(cfg: ExperimentConfig, device: torch.device) -> contextlib.AbstractContextManager:
+    """bf16/fp16 autocast under train.mixed_precision (and a low-precision dtype), else a no-op."""
+    dtype = DTYPES[cfg.dtype]
+    if not cfg.train.mixed_precision or dtype == torch.float32:
+        return contextlib.nullcontext()
+    return torch.autocast(device_type=device.type, dtype=dtype)
 
 
 def forward_loss(model, batch: dict[str, torch.Tensor], chunk_size: int) -> torch.Tensor:
@@ -415,7 +443,18 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
         device=device,
     )
     apply_lora(model, cfg.lora)
-    freeze_backbone(model, train_lora=cfg.lora.enabled, full_ft=cfg.train.full_ft)
+    freeze_backbone(
+        model,
+        train_lora=cfg.lora.enabled,
+        full_ft=cfg.train.full_ft,
+        train_embed_norm=cfg.lora.enabled and cfg.lora.train_embed_norm,
+    )
+    if cfg.train.mixed_precision and dtype != torch.float32:
+        cast = upcast_trainable(model)
+        logger.info("Mixed precision: %d trainable tensors kept in float32, compute in %s", len(cast), cfg.dtype)
+    if cfg.train.s2_attn_group is not None:
+        set_s2_attn(model, cfg.train.s2_attn_group)
+        logger.info("S2-Attn (LongLoRA) in training: group size %d tokens", cfg.train.s2_attn_group)
     enable_gradient_checkpointing(model)
     model.train()
     counts = log_parameter_counts(model)
@@ -449,7 +488,8 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
     wb = maybe_init_wandb(cfg, no_wandb)
 
     def validate(step: int) -> dict[str, Any]:
-        record = run_validation(model, val_data, cfg, step)
+        with autocast_context(cfg, device):  # fp32 trainable weights next to bf16 frozen ones
+            record = run_validation(model, val_data, cfg, step)
         history.append(record)
         with (out_dir / VAL_HISTORY).open("a") as f:
             f.write(json.dumps(record) + "\n")
@@ -494,7 +534,8 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
             batch = next(data_iter)
 
         optimizer.zero_grad(set_to_none=True)
-        loss = forward_loss(model, batch, cfg.train.logit_chunk_size)
+        with autocast_context(cfg, device):
+            loss = forward_loss(model, batch, cfg.train.logit_chunk_size)
         if not torch.isfinite(loss):
             raise RuntimeError(f"Non-finite loss at step {step}: {loss.item()}")
         loss.backward()
