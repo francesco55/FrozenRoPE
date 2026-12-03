@@ -127,19 +127,13 @@ uv run python -m posext.pipeline status outputs/sweeps/<name>     # check progre
 | 5 | `ruler` (GPU array, one task per length) | RULER **test** (8 NIAH tasks) at 4k / 8k / 16k in parallel, winner only | 3 (+ 2) |
 | 6 | `rulermerge` (CPU) | combine the lengths into one RULER result | 5 |
 
-- **Selection:** combined z-score of val NLL (mean next-token cross-entropy in nats; PPL = e^NLL)
-  at 16k and val passkey **at 16k** by default
-  (4k / 8k passkey is near 100% for most runs and diluted the score; sweeps submitted before
-  2026-11-30 keep the all-length passkey, as the YaRN grid does). `--metric ppl` or
-  `--metric passkey` to change. Test data is used only by the winner. Sweep hyperparameters, not seeds.
-  **Open decision:** how to weigh PPL against passkey when picking the variant to advance is
-  not settled; the combined z-score is the interim default. Its known limits: the winner depends
-  on which variants are in the sweep (z-scores are relative; with two variants it is a tie unless
-  one wins both, then lower NLL), z-scores ignore gap size (0.005 nats can weigh as much as 0.5
-  passkey), and 16k val passkey is 50 prompts (+-0.07 at 50%). One candidate: highest passkey@16k
-  among variants within delta nats of the best NLL@16k (e.g. 0.02), lower NLL on passkey gaps < 0.1.
-  `selection.json` stores NLL and passkey for every variant, so finished sweeps can be re-ranked
-  once the rule is chosen.
+- **Selection:** **val passkey at 16k** by default (`--metric passkey`). 4k / 8k passkey is near
+  100% for most runs and would dilute the score; sweeps submitted before 2026-11-30 keep
+  all-length passkey if their plan has no `passkey_length`. Alternatives: `--metric ppl` (val
+  NLL@16k) or `--metric combined` (weighted z-score of NLL + passkey; `--nll-weight` /
+  `--passkey-weight`, default 0.25 / 0.75). Test data is used only by the winner. Sweep
+  hyperparameters, not seeds. `selection.json` stores NLL and passkey for every variant, so
+  finished sweeps can be re-ranked.
 - **Validation during training** (`val:` in the learned RQ1 configs): every `val.every` = 100
   steps and at the last step, PG-19 validation NLL at 4k and 16k (8 sequences) and validation
   passkey at 16k (30 prompts), ~30 s per round at 16k. Each round goes to the log
@@ -185,10 +179,15 @@ uv run --with matplotlib python -m posext.plot_training logs/train_8576388.log .
 ```
 
 Writes `outputs/plots/<name>/`: `loss.png`, `grad_norm.png`, `compare.png` (each sweep's selected
-setting), `validation.png` + `val_curves.csv` (in-training validation NLL and 16k passkey vs step,
-when runs had `val.every` > 0), `curves.csv` and `summary.md` (final train loss, val PPL / passkey,
-selection, GPU, minutes).
-Run it on SCC, or copy the sweeps' `logs/` and JSON files locally first (no checkpoints needed).
+setting), `validation.png` + `val_curves.csv` (in-training val NLL = val loss, and passkey vs step),
+`train_val.png` (train loss + val NLL overlay), `test.png` (held-out test PPL / passkey bars when
+`results/sweeps/<name>/test_*.json` exist), `curves.csv` and `summary.md`.
+Run it on SCC, or copy the sweeps' `logs/` + `results/` JSON files locally first (no checkpoints needed).
+
+```bash
+# All RQ4 overnight sweeps once they finish:
+uv run --with matplotlib python -m posext.plot_training outputs/sweeps/rq4_* --name rq4
+```
 
 **Testing the pipeline before a real overnight run.** Each tier catches what the previous one can't:
 
