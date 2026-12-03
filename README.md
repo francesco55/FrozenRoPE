@@ -106,6 +106,36 @@ Results: `results/ruler_<tag>_<split>.json` (score per task and length, averages
 where it stopped, so a job that hits its wall time can be resubmitted unchanged. Use
 `--max-samples N` for a quick check and `--tasks vt,...` for other RULER tasks.
 
+**Faster RULER (opt-in).** Cost is decoding, not prefill: 128 greedy tokens per sample at
+batch size 1, and 67% of answers run to the cap. Measured on the 16 cached test runs, at
+batch size 1 one model's test split takes ~5.5 GPU-h.
+
+- `--max-batch-tokens N` (pipeline: `--ruler-max-batch-tokens N`): length-sorted, left-padded
+  batches of at most N prompt + new tokens (65536 = 4 x 16k / 8 x 8k / 16 x 4k; halves the
+  batch on OOM). Positions come from the attention mask, and AdaScale reads them instead of
+  token indices (identical without padding). The tokens are exactly batch-1's in fp32 for
+  every mode (tests). **Checked in bf16 on SCC (2026-12-02, jobs 9074796/97): same scores, no
+  speedup** (1,200 samples: 1,260 s at batch 1, 1,237 s at 65536; at 16k a batched sample is
+  slower), so it stays off. Two batch-1 runs of the same model share only ~57-61% identical
+  predictions in bf16 (scores within ~0.4 pts on 8-task averages), so compare scores, not
+  strings. To re-check another model:
+  `ruler run ... --max-batch-tokens 65536 --pred-dir outputs/ruler_batchcheck/<tag>` then
+  `ruler compare --ref outputs/sweeps/<sweep>/ruler_test/<variant> --new outputs/ruler_batchcheck/<tag>`
+  (exact-match rate and score delta per task).
+- `--max-new-tokens 64` (pipeline: `--ruler-max-new-tokens 64`): **departs from RULER's protocol;
+  team decision.** Re-scoring the cached predictions truncated to 64 tokens moves the 8-task
+  average by at most -0.6 pts (typically -0.1 to -0.2; always a loss, never a gain). Single
+  tasks move by up to -2.8. 32 tokens costs up to 18 pts on one task, and a newline stop up
+  to 20 pts (`niah_single_1`), so neither is used. The budget is recorded in the prediction
+  metadata, so files with different budgets are never mixed.
+- `--ruler-split-tasks` (pipeline): one array task per length x task (24) instead of per
+  length (3). Same GPU-hours (plus one model load each), shorter wall-clock when GPUs are free.
+- Prediction caches record a model fingerprint (hashes of `positional.safetensors` +
+  `positional_config.json` and of any other top-level `*.safetensors` of the run, i.e. RQ4's
+  LoRA / full fine-tuning weights; or base model + pos dict) and the token budget. A retrained run
+  under the same name is refused instead of silently resumed. Older files without a
+  fingerprint are accepted once with a warning.
+
 ### Overnight pipeline: sweep -> select on validation -> test (one call)
 
 Run on an SCC **login node**. It queues every job at once; each waits for the ones it needs
@@ -120,7 +150,8 @@ uv run python -m posext.pipeline status outputs/sweeps/<name>     # check progre
 
 | # | Job | Runs | Waits for |
 |---|---|---|---|
-| 1 | `train` (GPU array, one task per setting) | train (skipped for baselines), then PG-19 **validation** PPL and passkey (seed 0) | — |
+| 0 | `rulervalprep` (CPU) | generate RULER **validation** data; only with `--ruler-val` and if missing | — |
+| 1 | `train` (GPU array, one task per setting) | train (skipped for baselines), then PG-19 **validation** PPL and passkey (seed 0); with `--ruler-val`, RULER **validation** (2,400 samples) | (0) |
 | 2 | `rulerprep` (CPU) | generate RULER **test** data; only submitted if missing | — |
 | 3 | `select` (CPU) | rank settings on validation, write `selection.json` | 1 |
 | 4 | `test` (GPU) | PG-19 **test** PPL + passkey (seed 1), winner only | 3 |
@@ -131,7 +162,9 @@ uv run python -m posext.pipeline status outputs/sweeps/<name>     # check progre
   at 16k and val passkey **at 16k** by default
   (4k / 8k passkey is near 100% for most runs and diluted the score; sweeps submitted before
   2026-11-30 keep the all-length passkey, as the YaRN grid does). `--metric ppl` or
-  `--metric passkey` to change. Test data is used only by the winner. Sweep hyperparameters, not seeds.
+  `--metric passkey` to change; `--metric ruler` ranks on the RULER validation average at 16k
+  (implies `--ruler-val`, which runs RULER's validation split on every setting after training:
+  `runs/<setting>/val_ruler.json`; ties go to lower NLL). Test data is used only by the winner. Sweep hyperparameters, not seeds.
   **Open decision:** how to weigh PPL against passkey when picking the variant to advance is
   not settled; the combined z-score is the interim default. Its known limits: the winner depends
   on which variants are in the sweep (z-scores are relative; with two variants it is a tie unless
@@ -173,8 +206,33 @@ uv run python -m posext.pipeline status outputs/sweeps/<name>     # check progre
   selection. `status` shows the extra result.
 - **Options:** `--name`, `--gpu-type A100` (pin one GPU type for final numbers; SCC has few
   A100s, so expect longer waits), `--max-concurrent N`, `--no-ruler`, `--train-hours` (6, or 1
-  for baselines), `--test-hours 4`, `--ruler-hours 12` (per length).
+  for baselines), `--test-hours 4`, `--ruler-hours 12` (per RULER array task),
+  `--ruler-max-batch-tokens`, `--ruler-max-new-tokens`, `--ruler-split-tasks` (see "Faster RULER"),
+  `--ruler-val`, `--test-ppl-max-sequences 500` (test PPL count, if different from validation's).
   All: `uv run python -m posext.pipeline submit --help`.
+- **Training cost:** `runs/<setting>/train_summary.json` has a `cost` block: GPU-hours of
+  optimizer steps over all resumes (validation rounds and loading excluded), steady-state s/step,
+  tokens seen, mode, regime, sequence / target length, trainable parameters, GPU name.
+
+**Experiment plan (all arms at once):** `scripts/scc/queue_experiment_plan.sh` queues every arm of
+`Documentation/1202ExperimentPlan.md` plus the baselines with one protocol (RULER validation
+selection, passkey 500 per length, test PPL 500 per length, in-training passkey at 16k only).
+`GPU_TYPE` is required; the arm list (YaRN vs PI, PosExt variants, learning rates) is left to the
+implementer and marked in the script. Then the table behind the figures:
+
+```bash
+GPU_TYPE=<type> bash scripts/scc/queue_experiment_plan.sh --dry-run
+uv run --with matplotlib python -m posext.tradeoff outputs/sweeps/xp_* --plot   # outputs/plots/tradeoff/
+```
+
+`posext.tradeoff` writes one row per arm: selected setting, trainable parameters, GPU-hours
+(selected run and whole sweep; other GPU types flagged), test RULER / passkey / PPL.
+
+**Shared folder:** with the checkout in `/projectnb/cs599b1/projects/FrozenRoPE/FrozenRoPE`,
+`env.sh` takes code, data, RULER, nltk, the uv Python (and `hf_home/` if copied) from
+`/projectnb/cs599b1/projects/FrozenRoPE`; caches, wandb and tmp stay in `students/$USER`. Set
+`POSEXT_SHARED_ROOT` to override (empty = student layout). Hand-submitted `.qsub` jobs run in the
+checkout they were submitted from.
 
 **Training curves.** Loss and gradient norm from the training logs (W&B is off in SCC jobs);
 matplotlib comes from `uv run --with`, so it is not a project dependency:

@@ -70,6 +70,26 @@ Branch `chore/skeleton-setup`. Update this list as steps land.
 - [x] 7. `posext/eval/ppl.py`, `passkey.py`, `shortctx.py` (lm-eval), `ruler.py`
   (`setup` / `prepare` / `run` / `score`; RULER's data + scoring, our inference; see notes).
   Shared loading + greedy generation: `posext/eval/common.py`. Tests: `tests/test_ruler.py`.
+  - RULER speedups (2026-12-02, opt-in, README "Faster RULER"): `--max-batch-tokens` (left-padded,
+    length-sorted batches; `greedy_generate_batch` switches AdaScale to `positions` during the
+    call, because `cache_position` counts pads; exact vs batch 1 in fp32 for every mode, tested).
+    bf16 check done (next bullet): accurate but not faster, so off. `--max-new-tokens` is a protocol change (team decision; 64
+    costs <= 0.6 pts on 8-task averages of cached runs). Prediction `.meta.json` now carries a
+    model fingerprint + token budget (older files accepted once). Pipeline:
+    `--ruler-max-batch-tokens`, `--ruler-max-new-tokens`, `--ruler-split-tasks` (length x task array).
+  - Batching checked in bf16 on SCC (2026-12-02, jobs 9074796/97): scores equal within noise, **no
+    speedup** (1,237 vs 1,260 s per 1,200 samples), so it stays off. bf16 greedy decoding is not
+    string-reproducible even at batch 1 (~57-61% identical predictions between runs): compare
+    RULER runs by score, never by exact predictions. Fingerprint hashes every top-level
+    `*.safetensors` of a run (RQ4 LoRA / full-FT weights), positional-only fingerprints unchanged.
+  - Handoff (2026-12-02, `Documentation/handoff.md`): pipeline `--ruler-val` (RULER validation,
+    2,400 samples, per variant in the variant job) + `--metric ruler` (val RULER avg @16k),
+    `--test-ppl-max-sequences`; `train_summary.json` `cost` block (GPU-hours over resumes,
+    steady s/step, tokens, mode, trainable params, GPU); `env.sh` `POSEXT_SHARED_ROOT` (auto in
+    `projects/FrozenRoPE/`), `.qsub` default root = submitting checkout;
+    `scripts/scc/queue_experiment_plan.sh` (all arms, arm list left to the implementer);
+    `posext/tradeoff.py` (retrieval vs trainable params / GPU-hours table + plot). Tests:
+    `test_pipeline.py`, `test_train.py`, `test_ruler.py`, `test_tradeoff.py`.
 - [x] 8. `posext/baselines/yarn_grid.py` (val PPL @16k + val passkey → combined z-score).
 - [x] 9. `scripts/scc/{train,eval,yarn_grid}.qsub` (placeholders) + README run instructions.
   RQ4 stub: `posext/rq4.py`.
