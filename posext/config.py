@@ -65,6 +65,44 @@ class TrainHyperParams:
 
 
 @dataclass
+class ValConfig:
+    """Validation during training (PG-19 validation PPL + validation passkey), every `every` steps.
+
+    Kept small on purpose (~30 s per round at 16k): it tracks the trend. The pipeline's full
+    validation (val_ppl.json / val_passkey.json) still runs once on the final checkpoint.
+    """
+
+    every: int = 0  # optimizer steps between rounds; 0 = off. The last step is always validated.
+    at_start: bool = False  # also validate the untrained model (step 0)
+    snapshots: bool = True  # save the positional params of each round under snapshots/step_<k>/
+    ppl_lengths: list[int] = field(default_factory=lambda: [4096, 16384])
+    ppl_max_sequences: int = 8
+    ppl_seed: int = 0  # same chunk order as posext.eval.ppl (seed 0)
+    passkey_lengths: list[int] = field(default_factory=lambda: [16384])
+    passkey_depths: list[float] = field(default_factory=lambda: [0.0, 0.25, 0.5, 0.75, 1.0])
+    passkey_n_per_cell: int = 6  # prompts per (length, depth); 0 = no passkey
+    passkey_seed: int = 0  # validation seed (the test passkey seed is 1)
+    passkey_prompt: str = "v2"
+
+    def __post_init__(self) -> None:
+        """Validate ranges."""
+        if self.every < 0:
+            raise ValueError(f"val.every must be >= 0, got {self.every}")
+        if self.ppl_max_sequences < 1 or self.passkey_n_per_cell < 0:
+            raise ValueError("val.ppl_max_sequences must be >= 1 and val.passkey_n_per_cell >= 0")
+        if self.passkey_prompt not in ("v1", "v2"):
+            raise ValueError(f"val.passkey_prompt must be 'v1' or 'v2', got {self.passkey_prompt!r}")
+        self.ppl_lengths = [int(x) for x in self.ppl_lengths]
+        self.passkey_lengths = [int(x) for x in self.passkey_lengths]
+        self.passkey_depths = [float(x) for x in self.passkey_depths]
+
+    @property
+    def enabled(self) -> bool:
+        """Whether any validation runs during training."""
+        return self.every > 0 and bool(self.ppl_lengths or (self.passkey_lengths and self.passkey_n_per_cell))
+
+
+@dataclass
 class WandbConfig:
     """Optional Weights & Biases logging."""
 
@@ -87,6 +125,7 @@ class ExperimentConfig:
     attn_implementation: str = "sdpa"
     output_dir: str = "outputs/run"
     wandb: WandbConfig = field(default_factory=WandbConfig)
+    val: ValConfig = field(default_factory=ValConfig)
     seed: int | None = None  # if set, overrides train.seed
 
     def __post_init__(self) -> None:
@@ -100,6 +139,8 @@ class ExperimentConfig:
             self.train = _from_dict(TrainHyperParams, t)
         if isinstance(self.wandb, dict):
             self.wandb = _from_dict(WandbConfig, self.wandb)
+        if isinstance(self.val, dict):
+            self.val = _from_dict(ValConfig, self.val)
         if self.seed is not None:
             self.train.seed = self.seed
         # Validate pos early so typos fail before downloading weights.
@@ -117,6 +158,7 @@ class ExperimentConfig:
             "data": asdict(self.data),
             "train": asdict(self.train),
             "wandb": asdict(self.wandb),
+            "val": asdict(self.val),
             "seed": self.train.seed,
         }
 

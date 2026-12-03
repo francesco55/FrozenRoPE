@@ -25,8 +25,8 @@ One call queues everything, chained with `-hold_jid`:
 
 Selection uses validation data only (PG-19 validation split, passkey seed 0); the test split
 and passkey seed 1 are touched only by the winner. Default score is the YaRN grid's combined
-z-score (NLL at the longest length + passkey accuracy), so learned runs and the tuned YaRN
-baseline are chosen the same way. Sweep hyperparameters, not seeds: picking the best seed on
+z-score: NLL at the longest length + passkey accuracy at the longest length (plans from before
+2026-11-30 used passkey over all lengths, as the YaRN grid does; they keep that). Sweep hyperparameters, not seeds: picking the best seed on
 validation is not a result.
 
 Layout: `outputs/sweeps/<name>/` holds `plan.json`, generated `configs/`, `runs/<variant>/`
@@ -242,7 +242,8 @@ def build_plan(args: argparse.Namespace) -> tuple[dict[str, Any], list[dict[str,
         "base": base,
         "axes": {k: v for k, v in axes},
         "variants": [asdict(v) for v in variants],
-        "selection": {"metric": args.metric, "ppl_length": max(lengths)},
+        # Passkey at the longest length: 4k/8k passkey is near 100% for most runs and would dilute it.
+        "selection": {"metric": args.metric, "ppl_length": max(lengths), "passkey_length": max(lengths)},
         "eval": {
             "ppl_lengths": lengths,
             "ppl_max_sequences": args.ppl_max_sequences,
@@ -518,24 +519,31 @@ def _zscores(values: list[float]) -> list[float]:
     return [0.0 if std < 1e-8 else (x - mean) / std for x in values]
 
 
+def _select_acc(row: dict[str, Any]) -> float:
+    """Passkey accuracy used for ranking (see rank_variants)."""
+    return row.get("passkey_select", row["passkey_accuracy"])
+
+
 def rank_variants(rows: list[dict[str, Any]], metric: str) -> list[dict[str, Any]]:
     """Add a `score` (higher is better) to each row and sort; ties go to lower NLL, then index.
 
     With two candidates that each win one metric, `combined` is always a tie (lower NLL wins).
 
     `combined` is the YaRN grid's score: 0.5 * z(-NLL) + 0.5 * z(passkey accuracy), z-scores
-    over the candidates (posext.baselines.yarn_grid.combined_score).
+    over the candidates (posext.baselines.yarn_grid.combined_score). The passkey accuracy is
+    `passkey_select` when a row has it (accuracy at the plan's `passkey_length`), else the
+    accuracy over all lengths (plans written before `passkey_length` existed).
     """
     if metric not in METRICS:
         raise ValueError(f"metric must be one of {METRICS}, got {metric!r}")
     if metric == "combined":
         z_nll = _zscores([-r["nll"] for r in rows])
-        z_acc = _zscores([r["passkey_accuracy"] for r in rows])
+        z_acc = _zscores([_select_acc(r) for r in rows])
         scores = [0.5 * a + 0.5 * b for a, b in zip(z_nll, z_acc)]
     elif metric == "ppl":
         scores = [-r["nll"] for r in rows]
     else:
-        scores = [r["passkey_accuracy"] for r in rows]
+        scores = [_select_acc(r) for r in rows]
     # Round so exact ties (e.g. two candidates that each win one metric: z = +1 / -1 and -1 / +1)
     # reach the tie-breakers instead of being decided by float noise around 0.
     ranked = [{**r, "score": round(s, 9)} for r, s in zip(rows, scores)]
@@ -547,6 +555,7 @@ def stage_select(sweep_dir: Path) -> dict[str, Any]:
     """Rank variants that finished validation; write selection.json."""
     plan = load_plan(sweep_dir)
     length = str(plan["selection"]["ppl_length"])
+    pk_length = plan["selection"].get("passkey_length")  # None: older plans rank on all lengths
     rows, missing = [], []
     for v in plan["variants"]:
         run_dir = Path(v["run_dir"])
@@ -561,6 +570,10 @@ def stage_select(sweep_dir: Path) -> dict[str, Any]:
             "ppl_by_length": {k: s["ppl"] for k, s in ppl["lengths"].items()},
             "passkey_accuracy": pk["accuracy"], "passkey_by_length": pk["by_length"],
         })
+        if pk_length is not None:
+            if str(pk_length) not in pk["by_length"]:
+                raise SystemExit(f"{run_dir / 'val_passkey.json'} has no passkey at length {pk_length}")
+            rows[-1]["passkey_select"] = pk["by_length"][str(pk_length)]
     if missing:
         logger.warning("No validation results for %d variant(s): %s (see logs/)", len(missing), missing)
     if not rows:
@@ -570,14 +583,16 @@ def stage_select(sweep_dir: Path) -> dict[str, Any]:
         "sweep": plan["name"],
         "metric": plan["selection"]["metric"],
         "ppl_length": int(length),
+        "passkey_length": pk_length,
         "best": ranked[0],
         "ranking": ranked,
         "missing": missing,
         "selected_at": time.strftime("%Y-%m-%d %H:%M:%S"),
     }
     _write_json(Path(sweep_dir) / "selection.json", selection)
-    logger.info("Selected %s (score %.3f, val PPL@%s %.3f, passkey %.3f)", ranked[0]["name"],
-                ranked[0]["score"], length, ranked[0]["ppl"], ranked[0]["passkey_accuracy"])
+    logger.info("Selected %s (score %.3f, val PPL@%s %.3f, passkey %.3f, passkey used for ranking %.3f)",
+                ranked[0]["name"], ranked[0]["score"], length, ranked[0]["ppl"], ranked[0]["passkey_accuracy"],
+                _select_acc(ranked[0]))
     return selection
 
 
@@ -738,7 +753,7 @@ def status(sweep_dir: Path) -> str:
     sel = _read_json(Path(sweep_dir) / "selection.json")
     best = sel["best"]["name"] if sel else None
     lines = [f"Sweep {plan['name']}  (submitted {plan.get('submitted', '-')}, jobs {plan.get('jobs', {})})",
-             f"{'variant':60s} {'trained':>7s} {'valPPL@' + length:>11s} {'passkey':>8s}"]
+             f"{'variant':60s} {'trained':>7s} {'valPPL@' + length:>11s} {'passkey':>8s} {'pk@' + length:>9s}"]
     for v in plan["variants"]:
         run_dir = Path(v["run_dir"])
         trained = "yes" if (run_dir / "train_summary.json").is_file() else (
@@ -746,8 +761,10 @@ def status(sweep_dir: Path) -> str:
         ppl, pk = _read_json(run_dir / "val_ppl.json"), _read_json(run_dir / "val_passkey.json")
         ppl_s = f"{ppl['lengths'][length]['ppl']:.3f}" if ppl else "-"
         pk_s = f"{pk['accuracy']:.3f}" if pk else "-"
+        pk_long = pk["by_length"].get(length) if pk else None
+        pk_long_s = f"{pk_long:.3f}" if pk_long is not None else "-"
         mark = "  <- selected" if v["name"] == best else ""
-        lines.append(f"{v['name']:60s} {trained:>7s} {ppl_s:>11s} {pk_s:>8s}{mark}")
+        lines.append(f"{v['name']:60s} {trained:>7s} {ppl_s:>11s} {pk_s:>8s} {pk_long_s:>9s}{mark}")
     if best:
         paths = test_paths(plan, best)
         lines.append(f"\nTest results for {best}:")

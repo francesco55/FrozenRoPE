@@ -10,13 +10,18 @@ Writes to outputs/plots/<name>/ (gitignored; change with --out):
   loss.png       training loss vs step, one panel per sweep (shared y), selected setting in bold
   grad_norm.png  gradient norm (before clipping) vs step, log scale
   compare.png    each sweep's selected setting on one axis (when there is more than one sweep)
+  validation.png in-training validation (val NLL per length, passkey at the longest length) vs step,
+                 one column per sweep (only when runs validated during training, `val.every` > 0)
   curves.csv     every logged point: group, run, step, loss, grad_norm, seconds
+  val_curves.csv every validation point: group, run, label, step, metric, value
   summary.md     per run: final loss, validation PPL / passkey, selection, GPU, minutes
 
 Data comes from the `step k/N  loss=...  grad_norm=...` lines that posext.train logs every
 `train.log_every` steps (W&B is off in SCC jobs). The logged loss is the mean over the steps
 since the previous log line; grad_norm is the value at that step. If a run was resubmitted
-(resumed), points from newer logs replace older ones at the same step. matplotlib is pulled in by
+(resumed), points from newer logs replace older ones at the same step. In-training validation
+comes from each sweep run's `val_history.jsonl`, or from `val step k/N ...` log lines for
+standalone logs. matplotlib is pulled in by
 `uv run --with`, so the project's dependencies stay unchanged; parsing alone needs no matplotlib.
 """
 
@@ -38,6 +43,8 @@ INK, MUTED, GRID = "#1a1a19", "#6b6a63", "#e6e5df"
 
 TRAINING_RE = re.compile(r"Training (\S+) for (\d+) steps on \S+ \(regime=(\w+), seq_len=(\d+), target_len=(\d+)\)")
 STEP_RE = re.compile(r"step (\d+)/(\d+)\s+loss=([-\d.naif]+)\s+\S+\s+grad_norm=([-\d.naif]+)\s+([\d.]+)s")
+VAL_RE = re.compile(r"val step (\d+)/(\d+)\s+(.*?)\s+([\d.]+)s\s*$")
+VAL_PAIR_RE = re.compile(r"(\S+)=([-\d.naif]+)")
 
 
 @dataclass
@@ -54,6 +61,7 @@ class Run:
     selected: bool = False
     val_ppl: dict[str, float] = field(default_factory=dict)  # length -> ppl
     val_passkey: float | None = None
+    val_points: dict[int, dict[str, float]] = field(default_factory=dict)  # in-training validation
     gpu: str | None = None
     minutes: float | None = None
 
@@ -77,7 +85,12 @@ def parse_log(text: str) -> list[dict[str, Any]]:
     for line in text.splitlines():
         m = TRAINING_RE.search(line)
         if m:
-            runs.append({"name": m[1], "total": int(m[2]), "regime": m[3], "seq_len": int(m[4]), "points": {}})
+            runs.append({"name": m[1], "total": int(m[2]), "regime": m[3], "seq_len": int(m[4]), "points": {},
+                         "val": {}})
+            continue
+        m = VAL_RE.search(line)
+        if m and runs:
+            runs[-1]["val"][int(m[1])] = {k: float(v) for k, v in VAL_PAIR_RE.findall(m[3])}
             continue
         m = STEP_RE.search(line)
         if m and runs:
@@ -94,6 +107,7 @@ def _merge(run: Run, segment: dict[str, Any]) -> None:
     run.total_steps = segment["total"] or run.total_steps
     run.regime, run.seq_len = segment["regime"], segment["seq_len"]
     run.points.update(segment["points"])  # newer log wins at the same step
+    run.val_points.update(segment.get("val", {}))
 
 
 def _logs_oldest_first(paths: list[Path]) -> list[Path]:
@@ -130,6 +144,12 @@ def load_sweep(sweep_dir: Path) -> list[Run]:
         for segment in parse_log(log.read_text(errors="replace")):
             if segment["name"] in runs:
                 _merge(runs[segment["name"]], segment)
+    for name, run in runs.items():  # the run's own history is authoritative (resume drops stale rounds)
+        history = sweep_dir / "runs" / name / "val_history.jsonl"
+        if history.is_file():
+            records = [json.loads(line) for line in history.read_text().splitlines() if line.strip()]
+            run.val_points = {r["step"]: {k: v for k, v in r.items() if k not in ("step", "seconds")}
+                              for r in records}
     return list(runs.values())
 
 
@@ -171,6 +191,24 @@ def write_csv(runs: list[Run], out: Path) -> None:
             for s in r.steps:
                 p = r.points[s]
                 w.writerow([r.group, r.name, r.label, s, p["loss"], p["grad_norm"], p["seconds"]])
+
+
+def write_val_csv(runs: list[Run], out: Path) -> None:
+    with open(out, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["group", "run", "label", "step", "metric", "value"])
+        for r in runs:
+            for step in sorted(r.val_points):
+                for metric, value in r.val_points[step].items():
+                    w.writerow([r.group, r.name, r.label, step, metric, value])
+
+
+def val_metrics(runs: list[Run]) -> list[str]:
+    """Metrics to plot: NLL at every validated length, then passkey at the longest length."""
+    keys = {k for r in runs for p in r.val_points.values() for k in p}
+    nll = sorted((k for k in keys if k.startswith("nll@")), key=lambda k: int(k.split("@")[1]))
+    passkey = sorted((k for k in keys if k.startswith("passkey@")), key=lambda k: int(k.split("@")[1]))
+    return nll + passkey[-1:]
 
 
 def summary_table(runs: list[Run]) -> str:
@@ -306,6 +344,40 @@ def plot_compare(runs: list[Run], window: int, out: Path) -> None:
     print(f"wrote {out}")
 
 
+def plot_validation(runs: list[Run], out: Path) -> None:
+    """In-training validation: one column per group, one row per metric; selected run in bold."""
+    runs = [r for r in runs if r.val_points]
+    metrics = val_metrics(runs)
+    if not runs or not metrics:
+        return
+    plt = _plt()
+    groups = _groups(runs)
+    colors = _label_colors(runs)
+    fig, axes = plt.subplots(len(metrics), len(groups), figsize=(4.4 * len(groups), 2.8 * len(metrics)),
+                             sharex="col", sharey="row", squeeze=False)
+    for col, (group, rs) in enumerate(groups):
+        for row, metric in enumerate(metrics):
+            ax = axes[row][col]
+            for r in rs:
+                xs = [s for s in sorted(r.val_points) if metric in r.val_points[s]]
+                ax.plot(xs, [r.val_points[s][metric] for s in xs], color=colors[r.label], marker="o", ms=3,
+                        lw=2.2 if r.selected else 1.2, alpha=1.0 if r.selected else 0.75)
+            _style(ax, f"{group}: {metric}" if row == 0 else metric)
+            if metric.startswith("passkey"):
+                ax.set_ylim(-0.05, 1.05)
+        axes[-1][col].set_xlabel("training step", color=MUTED, fontsize=8)
+    handles = [plt.Line2D([], [], color=c, lw=2) for c in colors.values()]
+    fig.legend(handles, list(colors), loc="lower center", ncol=min(len(handles), 5), frameon=False, fontsize=8,
+               labelcolor=INK)
+    # Two lines: one column (a single sweep) is too narrow for the full title on one.
+    fig.suptitle("Validation during training\n(PG-19 val NLL, val passkey accuracy)",
+                 color=INK, fontsize=12, x=0.01, ha="left")
+    fig.tight_layout(rect=(0, 0.03 + 0.03 * math.ceil(len(handles) / 5), 1, 0.93))
+    fig.savefig(out, dpi=160)
+    plt.close(fig)
+    print(f"wrote {out}")
+
+
 def default_name(inputs: list[Path]) -> str:
     """Output folder name: the common prefix of the inputs' names, else 'training'."""
     names = [p.name if p.is_dir() else p.stem for p in inputs]
@@ -333,12 +405,15 @@ def main(argv: list[str] | None = None) -> None:
     out = args.out or Path("outputs/plots") / (args.name or default_name(args.inputs))
     out.mkdir(parents=True, exist_ok=True)
     write_csv(runs, out / "curves.csv")
+    if any(r.val_points for r in runs):
+        write_val_csv(runs, out / "val_curves.csv")
     table = summary_table(runs)
     (out / "summary.md").write_text(table)
     print(table)
     plot_facets(runs, "loss", "Training loss", args.smooth, out / "loss.png")
     plot_facets(runs, "grad_norm", "Gradient norm (before clipping, log scale)", args.smooth, out / "grad_norm.png")
     plot_compare(runs, args.smooth, out / "compare.png")
+    plot_validation(runs, out / "validation.png")
 
 
 if __name__ == "__main__":

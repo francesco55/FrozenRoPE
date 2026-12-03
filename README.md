@@ -127,13 +127,38 @@ uv run python -m posext.pipeline status outputs/sweeps/<name>     # check progre
 | 5 | `ruler` (GPU array, one task per length) | RULER **test** (8 NIAH tasks) at 4k / 8k / 16k in parallel, winner only | 3 (+ 2) |
 | 6 | `rulermerge` (CPU) | combine the lengths into one RULER result | 5 |
 
-- **Selection:** the YaRN grid's combined score (val NLL at 16k + val passkey) by default;
-  `--metric ppl` or `--metric passkey` to change. Test data is used only by the winner.
-  Sweep hyperparameters, not seeds.
+- **Selection:** combined z-score of val NLL (mean next-token cross-entropy in nats; PPL = e^NLL)
+  at 16k and val passkey **at 16k** by default
+  (4k / 8k passkey is near 100% for most runs and diluted the score; sweeps submitted before
+  2026-11-30 keep the all-length passkey, as the YaRN grid does). `--metric ppl` or
+  `--metric passkey` to change. Test data is used only by the winner. Sweep hyperparameters, not seeds.
+  **Open decision:** how to weigh PPL against passkey when picking the variant to advance is
+  not settled; the combined z-score is the interim default. Its known limits: the winner depends
+  on which variants are in the sweep (z-scores are relative; with two variants it is a tie unless
+  one wins both, then lower NLL), z-scores ignore gap size (0.005 nats can weigh as much as 0.5
+  passkey), and 16k val passkey is 50 prompts (+-0.07 at 50%). One candidate: highest passkey@16k
+  among variants within delta nats of the best NLL@16k (e.g. 0.02), lower NLL on passkey gaps < 0.1.
+  `selection.json` stores NLL and passkey for every variant, so finished sweeps can be re-ranked
+  once the rule is chosen.
+- **Validation during training** (`val:` in the learned RQ1 configs): every `val.every` = 100
+  steps and at the last step, PG-19 validation NLL at 4k and 16k (8 sequences) and validation
+  passkey at 16k (30 prompts), ~30 s per round at 16k. Each round goes to the log
+  (`val step k/N ...`), `runs/<setting>/val_history.jsonl`, W&B (`val/*`) when enabled (SCC jobs
+  pass `--no-wandb`, so there it is the log and the history file), and
+  `runs/<setting>/snapshots/step_<k>/` (positional params, kilobytes) so any step can be
+  re-evaluated later with `--run .../snapshots/step_<k>`. It does not change training (RNG is
+  restored, tested). The full validation above still runs on the final checkpoint.
+- **One epoch:** the learned RQ1 configs train on `max_sequences` = `steps` (500 distinct chunks,
+  each seen once). For a PoSE sweep, keep that ratio and validate less often, e.g.
+  `--sweep data.regime=pose --sweep data.seq_len=4096 --sweep train.steps=2000 --sweep data.max_sequences=2000 --sweep val.every=250`.
+  If you sweep `train.steps`, sweep `data.max_sequences` with it. `configs/rq1/followup/` are
+  records of the earlier runs (100 chunks x 5 epochs, no `val:`) and were left unchanged.
 - **Where things go:** `outputs/sweeps/<name>/` (plan, generated configs, `runs/<setting>/`,
   `selection.json`, `logs/`); test results in `results/sweeps/<name>/test_{ppl,passkey,ruler}_<setting>.json`.
 - **Safe to re-run:** the same command with the same `--name` resubmits and skips finished
   work (training resumes, RULER resumes). A different sweep under an existing name is refused.
+  Sweeps submitted before 2026-11-30 count as different (the plan gained `selection.passkey_length`):
+  resubmit under a new `--name`; `status`, `select` and `retest` still work on the old ones.
 - **Failures:** a setting that crashes is listed as missing and selection uses the others. If
   nothing finishes validation, `select` fails and so do 4 and 5.
 - **Baselines** (`none`, `pi`, `yarn` configs) go through the same jobs with the same eval
@@ -160,7 +185,9 @@ uv run --with matplotlib python -m posext.plot_training logs/train_8576388.log .
 ```
 
 Writes `outputs/plots/<name>/`: `loss.png`, `grad_norm.png`, `compare.png` (each sweep's selected
-setting), `curves.csv` and `summary.md` (final train loss, val PPL / passkey, selection, GPU, minutes).
+setting), `validation.png` + `val_curves.csv` (in-training validation NLL and 16k passkey vs step,
+when runs had `val.every` > 0), `curves.csv` and `summary.md` (final train loss, val PPL / passkey,
+selection, GPU, minutes).
 Run it on SCC, or copy the sweeps' `logs/` and JSON files locally first (no checkpoints needed).
 
 **Testing the pipeline before a real overnight run.** Each tier catches what the previous one can't:
