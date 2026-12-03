@@ -1,0 +1,1071 @@
+{
+  "seed": 1,
+  "prompt_version": "v2",
+  "n": 150,
+  "accuracy": 0.9933333333333333,
+  "by_length": {
+    "4096": 1.0,
+    "8192": 1.0,
+    "16384": 0.98
+  },
+  "by_depth": {
+    "0.0": 1.0,
+    "0.25": 1.0,
+    "0.5": 1.0,
+    "0.75": 0.9666666666666667,
+    "1.0": 1.0
+  },
+  "details": [
+    {
+      "key": "95845",
+      "length": 4096,
+      "depth": 0.0,
+      "ok": true,
+      "generation": " 95845.\nWhat is the pass key? The pass key is 958"
+    },
+    {
+      "key": "76139",
+      "length": 4096,
+      "depth": 0.0,
+      "ok": true,
+      "generation": " 76139. Remember it. 76139 is the pass key.\nWhat"
+    },
+    {
+      "key": "70124",
+      "length": 4096,
+      "depth": 0.0,
+      "ok": true,
+      "generation": " 70124. Remember it. 70124 is the pass key.\nWhat"
+    },
+    {
+      "key": "03368",
+      "length": 4096,
+      "depth": 0.0,
+      "ok": true,
+      "generation": " 03368. Remember it. 03368 is the pass key.\nWhat"
+    },
+    {
+      "key": "91263",
+      "length": 4096,
+      "depth": 0.0,
+      "ok": true,
+      "generation": " 91263. Remember it. 91263 is the pass key.\nWhat"
+    },
+    {
+      "key": "90313",
+      "length": 4096,
+      "depth": 0.0,
+      "ok": true,
+      "generation": " 90313. Remember it. 90313 is the pass key.\nWhat"
+    },
+    {
+      "key": "08491",
+      "length": 4096,
+      "depth": 0.0,
+      "ok": true,
+      "generation": " 08491. Remember it. 08491 is the pass key.\nWhat"
+    },
+    {
+      "key": "46341",
+      "length": 4096,
+      "depth": 0.0,
+      "ok": true,
+      "generation": " 46341.\nWhat is the pass key? The pass key is 463"
+    },
+    {
+      "key": "11759",
+      "length": 4096,
+      "depth": 0.0,
+      "ok": true,
+      "generation": " 11759. Remember it. 11759 is the pass key.\nWhat"
+    },
+    {
+      "key": "94432",
+      "length": 4096,
+      "depth": 0.0,
+      "ok": true,
+      "generation": " 94432. Remember it. 94432 is the pass key.\nWhat"
+    },
+    {
+      "key": "91248",
+      "length": 4096,
+      "depth": 0.25,
+      "ok": true,
+      "generation": " 91248.\nWhat is the pass key? The pass key is 912"
+    },
+    {
+      "key": "01249",
+      "length": 4096,
+      "depth": 0.25,
+      "ok": true,
+      "generation": " 01249.\nWhat is the pass key? The pass key is 012"
+    },
+    {
+      "key": "81516",
+      "length": 4096,
+      "depth": 0.25,
+      "ok": true,
+      "generation": " 81516.\nWhat is the pass key? The pass key is 815"
+    },
+    {
+      "key": "63943",
+      "length": 4096,
+      "depth": 0.25,
+      "ok": true,
+      "generation": " 63943.\nWhat is the pass key? The pass key is 639"
+    },
+    {
+      "key": "72013",
+      "length": 4096,
+      "depth": 0.25,
+      "ok": true,
+      "generation": " 72013.\nWhat is the pass key? The pass key is 720"
+    },
+    {
+      "key": "37340",
+      "length": 4096,
+      "depth": 0.25,
+      "ok": true,
+      "generation": " 37340.\nWhat is the pass key? The pass key is 373"
+    },
+    {
+      "key": "03302",
+      "length": 4096,
+      "depth": 0.25,
+      "ok": true,
+      "generation": " 03302.\nWhat is the pass key? The pass key is 033"
+    },
+    {
+      "key": "09721",
+      "length": 4096,
+      "depth": 0.25,
+      "ok": true,
+      "generation": " 09721.\nWhat is the pass key? The pass key is 097"
+    },
+    {
+      "key": "00242",
+      "length": 4096,
+      "depth": 0.25,
+      "ok": true,
+      "generation": " 00242.\nWhat is the pass key? The pass key is 002"
+    },
+    {
+      "key": "77716",
+      "length": 4096,
+      "depth": 0.25,
+      "ok": true,
+      "generation": " 77716.\nWhat is the pass key? The pass key is 777"
+    },
+    {
+      "key": "26750",
+      "length": 4096,
+      "depth": 0.5,
+      "ok": true,
+      "generation": " 26750.\nWhat is the pass key? The pass key is 267"
+    },
+    {
+      "key": "99493",
+      "length": 4096,
+      "depth": 0.5,
+      "ok": true,
+      "generation": " 99493.\nWhat is the pass key? The pass key is 994"
+    },
+    {
+      "key": "95346",
+      "length": 4096,
+      "depth": 0.5,
+      "ok": true,
+      "generation": " 95346.\nWhat is the pass key? The pass key is 953"
+    },
+    {
+      "key": "17204",
+      "length": 4096,
+      "depth": 0.5,
+      "ok": true,
+      "generation": " 17204.\nWhat is the pass key? The pass key is 172"
+    },
+    {
+      "key": "15723",
+      "length": 4096,
+      "depth": 0.5,
+      "ok": true,
+      "generation": " 15723.\nWhat is the pass key? The pass key is 157"
+    },
+    {
+      "key": "15676",
+      "length": 4096,
+      "depth": 0.5,
+      "ok": true,
+      "generation": " 15676.\nWhat is the pass key? The pass key is 156"
+    },
+    {
+      "key": "85674",
+      "length": 4096,
+      "depth": 0.5,
+      "ok": true,
+      "generation": " 85674.\nWhat is the pass key? The pass key is 856"
+    },
+    {
+      "key": "26652",
+      "length": 4096,
+      "depth": 0.5,
+      "ok": true,
+      "generation": " 26652.\nWhat is the pass key? The pass key is 266"
+    },
+    {
+      "key": "28829",
+      "length": 4096,
+      "depth": 0.5,
+      "ok": true,
+      "generation": " 28829.\nWhat is the pass key? The pass key is 288"
+    },
+    {
+      "key": "90254",
+      "length": 4096,
+      "depth": 0.5,
+      "ok": true,
+      "generation": " 90254.\nWhat is the pass key? The pass key is 902"
+    },
+    {
+      "key": "36018",
+      "length": 4096,
+      "depth": 0.75,
+      "ok": true,
+      "generation": " 36018.\nWhat is the pass key? The pass key is 360"
+    },
+    {
+      "key": "36996",
+      "length": 4096,
+      "depth": 0.75,
+      "ok": true,
+      "generation": " 36996.\nWhat is the pass key? The pass key is 369"
+    },
+    {
+      "key": "10487",
+      "length": 4096,
+      "depth": 0.75,
+      "ok": true,
+      "generation": " 10487.\nWhat is the pass key? The pass key is 104"
+    },
+    {
+      "key": "79703",
+      "length": 4096,
+      "depth": 0.75,
+      "ok": true,
+      "generation": " 79703.\nWhat is the pass key? The pass key is 797"
+    },
+    {
+      "key": "54537",
+      "length": 4096,
+      "depth": 0.75,
+      "ok": true,
+      "generation": " 54537.\nWhat is the pass key? The pass key is 545"
+    },
+    {
+      "key": "36273",
+      "length": 4096,
+      "depth": 0.75,
+      "ok": true,
+      "generation": " 36273.\nWhat is the pass key? The pass key is 362"
+    },
+    {
+      "key": "57303",
+      "length": 4096,
+      "depth": 0.75,
+      "ok": true,
+      "generation": " 57303.\nWhat is the pass key? The pass key is 573"
+    },
+    {
+      "key": "23166",
+      "length": 4096,
+      "depth": 0.75,
+      "ok": true,
+      "generation": " 23166.\nWhat is the pass key? The pass key is 231"
+    },
+    {
+      "key": "39392",
+      "length": 4096,
+      "depth": 0.75,
+      "ok": true,
+      "generation": " 39392.\nWhat is the pass key? The pass key is 393"
+    },
+    {
+      "key": "56310",
+      "length": 4096,
+      "depth": 0.75,
+      "ok": true,
+      "generation": " 56310.\nWhat is the pass key? The pass key is 563"
+    },
+    {
+      "key": "71725",
+      "length": 4096,
+      "depth": 1.0,
+      "ok": true,
+      "generation": " 71725. Remember it. 71725 is the pass key.\nWhat"
+    },
+    {
+      "key": "69929",
+      "length": 4096,
+      "depth": 1.0,
+      "ok": true,
+      "generation": " 69929. Remember it. 69929 is the pass key.\nWhat"
+    },
+    {
+      "key": "51785",
+      "length": 4096,
+      "depth": 1.0,
+      "ok": true,
+      "generation": " 51785. Remember it. 51785 is the pass key.\nWhat"
+    },
+    {
+      "key": "17223",
+      "length": 4096,
+      "depth": 1.0,
+      "ok": true,
+      "generation": " 17223. Remember it. 17223 is the pass key.\nWhat"
+    },
+    {
+      "key": "46623",
+      "length": 4096,
+      "depth": 1.0,
+      "ok": true,
+      "generation": " 46623. Remember it. 46623 is the pass key.\nWhat"
+    },
+    {
+      "key": "76445",
+      "length": 4096,
+      "depth": 1.0,
+      "ok": true,
+      "generation": " 76445. Remember it. 76445 is the pass key.\nWhat"
+    },
+    {
+      "key": "02998",
+      "length": 4096,
+      "depth": 1.0,
+      "ok": true,
+      "generation": " 02998. Remember it. 02998 is the pass key.\nWhat"
+    },
+    {
+      "key": "48249",
+      "length": 4096,
+      "depth": 1.0,
+      "ok": true,
+      "generation": " 48249. Remember it. 48249 is the pass key.\nWhat"
+    },
+    {
+      "key": "62721",
+      "length": 4096,
+      "depth": 1.0,
+      "ok": true,
+      "generation": " 62721. Remember it. 62721 is the pass key.\nWhat"
+    },
+    {
+      "key": "33664",
+      "length": 4096,
+      "depth": 1.0,
+      "ok": true,
+      "generation": " 33664. Remember it. 33664 is the pass key.\nWhat"
+    },
+    {
+      "key": "06364",
+      "length": 8192,
+      "depth": 0.0,
+      "ok": true,
+      "generation": " 06364. Remember it. 06364 is the pass key.\nThe"
+    },
+    {
+      "key": "58865",
+      "length": 8192,
+      "depth": 0.0,
+      "ok": true,
+      "generation": " 58865.\nWhat is the pass key? The pass key is 588"
+    },
+    {
+      "key": "62088",
+      "length": 8192,
+      "depth": 0.0,
+      "ok": true,
+      "generation": " 62088. Remember it. 62088 is the pass key.\nThe"
+    },
+    {
+      "key": "19320",
+      "length": 8192,
+      "depth": 0.0,
+      "ok": true,
+      "generation": " 19320.\nWhat is the pass key? The pass key is 193"
+    },
+    {
+      "key": "39021",
+      "length": 8192,
+      "depth": 0.0,
+      "ok": true,
+      "generation": " 39021. Remember it. 39021 is the pass key.\nThe"
+    },
+    {
+      "key": "40723",
+      "length": 8192,
+      "depth": 0.0,
+      "ok": true,
+      "generation": " 40723. Remember it. 40723 is the pass key.\nThe"
+    },
+    {
+      "key": "16111",
+      "length": 8192,
+      "depth": 0.0,
+      "ok": true,
+      "generation": " 16111. Remember it. 16111 is the pass key.\nThe"
+    },
+    {
+      "key": "47594",
+      "length": 8192,
+      "depth": 0.0,
+      "ok": true,
+      "generation": " 47594. Remember it. 47594 is the pass key.\nThe"
+    },
+    {
+      "key": "93337",
+      "length": 8192,
+      "depth": 0.0,
+      "ok": true,
+      "generation": " 93337. Remember it. 93337 is the pass key.\nThe"
+    },
+    {
+      "key": "96008",
+      "length": 8192,
+      "depth": 0.0,
+      "ok": true,
+      "generation": " 96008. Remember it. 96008 is the pass key.\nThe"
+    },
+    {
+      "key": "96446",
+      "length": 8192,
+      "depth": 0.25,
+      "ok": true,
+      "generation": " 96446.\nThe pass key is 96446. Remember it. "
+    },
+    {
+      "key": "96999",
+      "length": 8192,
+      "depth": 0.25,
+      "ok": true,
+      "generation": " 96999.\nThe pass key is 96999. Remember it. "
+    },
+    {
+      "key": "43459",
+      "length": 8192,
+      "depth": 0.25,
+      "ok": true,
+      "generation": " 43459.\nThe pass key is 43459. Remember it. "
+    },
+    {
+      "key": "32358",
+      "length": 8192,
+      "depth": 0.25,
+      "ok": true,
+      "generation": " 32358.\nThe pass key is 32358. Remember it. "
+    },
+    {
+      "key": "04213",
+      "length": 8192,
+      "depth": 0.25,
+      "ok": true,
+      "generation": " 04213.\nThe pass key is 04213. Remember it. "
+    },
+    {
+      "key": "15473",
+      "length": 8192,
+      "depth": 0.25,
+      "ok": true,
+      "generation": " 15473.\nThe pass key is 15473. Remember it. "
+    },
+    {
+      "key": "27481",
+      "length": 8192,
+      "depth": 0.25,
+      "ok": true,
+      "generation": " 27481.\nThe pass key is 27481. Remember it. "
+    },
+    {
+      "key": "74627",
+      "length": 8192,
+      "depth": 0.25,
+      "ok": true,
+      "generation": " 74627.\nThe pass key is 74627. Remember it. "
+    },
+    {
+      "key": "89572",
+      "length": 8192,
+      "depth": 0.25,
+      "ok": true,
+      "generation": " 89572.\nThe pass key is 89572. Remember it. "
+    },
+    {
+      "key": "49848",
+      "length": 8192,
+      "depth": 0.25,
+      "ok": true,
+      "generation": " 49848.\nThe grass is green. The sky is blue. The sun"
+    },
+    {
+      "key": "29329",
+      "length": 8192,
+      "depth": 0.5,
+      "ok": true,
+      "generation": " 29329. Remember it.\nThe pass key is 29329. Remember"
+    },
+    {
+      "key": "01323",
+      "length": 8192,
+      "depth": 0.5,
+      "ok": true,
+      "generation": " 01323. Remember it. 01323 is the pass key.\nThe"
+    },
+    {
+      "key": "99020",
+      "length": 8192,
+      "depth": 0.5,
+      "ok": true,
+      "generation": " 99020.\nThe pass key is 99020. Remember it.\nThe"
+    },
+    {
+      "key": "10042",
+      "length": 8192,
+      "depth": 0.5,
+      "ok": true,
+      "generation": " 10042. Remember it.\nThe pass key is 10042. Remember"
+    },
+    {
+      "key": "89972",
+      "length": 8192,
+      "depth": 0.5,
+      "ok": true,
+      "generation": " 89972. Remember it.\nThe pass key is 89972. Remember"
+    },
+    {
+      "key": "40848",
+      "length": 8192,
+      "depth": 0.5,
+      "ok": true,
+      "generation": " 40848. Remember it.\nThe pass key is 40848. Remember"
+    },
+    {
+      "key": "47565",
+      "length": 8192,
+      "depth": 0.5,
+      "ok": true,
+      "generation": " 47565. Remember it.\nThe pass key is 47565. Remember"
+    },
+    {
+      "key": "64659",
+      "length": 8192,
+      "depth": 0.5,
+      "ok": true,
+      "generation": " 64659. Remember it.\nThe pass key is 64659. Remember"
+    },
+    {
+      "key": "45289",
+      "length": 8192,
+      "depth": 0.5,
+      "ok": true,
+      "generation": " 45289. Remember it.\nThe pass key is 45289. Remember"
+    },
+    {
+      "key": "88370",
+      "length": 8192,
+      "depth": 0.5,
+      "ok": true,
+      "generation": " 88370. Remember it.\nThe pass key is 88370. Remember"
+    },
+    {
+      "key": "26031",
+      "length": 8192,
+      "depth": 0.75,
+      "ok": true,
+      "generation": " 26031.\nThe grass is green. The sky is blue. The sun"
+    },
+    {
+      "key": "08832",
+      "length": 8192,
+      "depth": 0.75,
+      "ok": true,
+      "generation": " 08832.\nThe grass is green. The sky is blue. The sun"
+    },
+    {
+      "key": "47012",
+      "length": 8192,
+      "depth": 0.75,
+      "ok": true,
+      "generation": " 47012.\nThe grass is green. The sky is blue. The sun"
+    },
+    {
+      "key": "27545",
+      "length": 8192,
+      "depth": 0.75,
+      "ok": true,
+      "generation": " 27545.\nThe grass is green. The sky is blue. The sun"
+    },
+    {
+      "key": "97775",
+      "length": 8192,
+      "depth": 0.75,
+      "ok": true,
+      "generation": " 97775.\nThe grass is green. The sky is blue. The sun"
+    },
+    {
+      "key": "33090",
+      "length": 8192,
+      "depth": 0.75,
+      "ok": true,
+      "generation": " 33090.\nThe grass is green. The sky is blue. The sun"
+    },
+    {
+      "key": "28919",
+      "length": 8192,
+      "depth": 0.75,
+      "ok": true,
+      "generation": " 28919.\nThe grass is green. The sky is blue. The sun"
+    },
+    {
+      "key": "17671",
+      "length": 8192,
+      "depth": 0.75,
+      "ok": true,
+      "generation": " 17671.\nThe grass is green. The sky is blue. The sun"
+    },
+    {
+      "key": "52346",
+      "length": 8192,
+      "depth": 0.75,
+      "ok": true,
+      "generation": " 52346.\nThe grass is green. The sky is blue. The sun"
+    },
+    {
+      "key": "96729",
+      "length": 8192,
+      "depth": 0.75,
+      "ok": true,
+      "generation": " 96729.\nThe grass is green. The sky is blue. The sun"
+    },
+    {
+      "key": "88040",
+      "length": 8192,
+      "depth": 1.0,
+      "ok": true,
+      "generation": " 88040. Remember it. 88040 is the pass key.\nThe"
+    },
+    {
+      "key": "64118",
+      "length": 8192,
+      "depth": 1.0,
+      "ok": true,
+      "generation": " 64118. Remember it. 64118 is the pass key.\nThe"
+    },
+    {
+      "key": "87977",
+      "length": 8192,
+      "depth": 1.0,
+      "ok": true,
+      "generation": " 87977. Remember it. 87977 is the pass key.\nThe"
+    },
+    {
+      "key": "56707",
+      "length": 8192,
+      "depth": 1.0,
+      "ok": true,
+      "generation": " 56707. Remember it. 56707 is the pass key.\nThe"
+    },
+    {
+      "key": "63143",
+      "length": 8192,
+      "depth": 1.0,
+      "ok": true,
+      "generation": " 63143. Remember it. 63143 is the pass key.\nThe"
+    },
+    {
+      "key": "45342",
+      "length": 8192,
+      "depth": 1.0,
+      "ok": true,
+      "generation": " 45342. Remember it. 45342 is the pass key.\nThe"
+    },
+    {
+      "key": "85687",
+      "length": 8192,
+      "depth": 1.0,
+      "ok": true,
+      "generation": " 85687. Remember it. 85687 is the pass key.\nThe"
+    },
+    {
+      "key": "07677",
+      "length": 8192,
+      "depth": 1.0,
+      "ok": true,
+      "generation": " 07677. Remember it. 07677 is the pass key.\nThe"
+    },
+    {
+      "key": "68452",
+      "length": 8192,
+      "depth": 1.0,
+      "ok": true,
+      "generation": " 68452. Remember it. 68452 is the pass key.\nThe"
+    },
+    {
+      "key": "96187",
+      "length": 8192,
+      "depth": 1.0,
+      "ok": true,
+      "generation": " 96187. Remember it. 96187 is the pass key.\nThe"
+    },
+    {
+      "key": "80453",
+      "length": 16384,
+      "depth": 0.0,
+      "ok": true,
+      "generation": " 80453. Remember it.\nThe grass is green. The sky is blue"
+    },
+    {
+      "key": "58073",
+      "length": 16384,
+      "depth": 0.0,
+      "ok": true,
+      "generation": " 58073. Remember it.\nThe grass is green. The sky is blue"
+    },
+    {
+      "key": "76403",
+      "length": 16384,
+      "depth": 0.0,
+      "ok": true,
+      "generation": " 76403. Remember it.\nThe grass is green. The sky is blue"
+    },
+    {
+      "key": "89446",
+      "length": 16384,
+      "depth": 0.0,
+      "ok": true,
+      "generation": " 89446. Remember it.\nThe grass is green. The sky is blue"
+    },
+    {
+      "key": "35816",
+      "length": 16384,
+      "depth": 0.0,
+      "ok": true,
+      "generation": " 35816. Remember it.\nThe grass is green. The sky is blue"
+    },
+    {
+      "key": "46016",
+      "length": 16384,
+      "depth": 0.0,
+      "ok": true,
+      "generation": " 46016. Remember it.\nThe grass is green. The sky is blue"
+    },
+    {
+      "key": "14210",
+      "length": 16384,
+      "depth": 0.0,
+      "ok": true,
+      "generation": " 14210. Remember it.\nThe grass is green. The sky is blue"
+    },
+    {
+      "key": "95050",
+      "length": 16384,
+      "depth": 0.0,
+      "ok": true,
+      "generation": " 95050. Remember it.\nThe grass is green. The sky is blue"
+    },
+    {
+      "key": "90647",
+      "length": 16384,
+      "depth": 0.0,
+      "ok": true,
+      "generation": " 90647. Remember it.\nThe grass is green. The sky is blue"
+    },
+    {
+      "key": "32175",
+      "length": 16384,
+      "depth": 0.0,
+      "ok": true,
+      "generation": " 32175. Remember it.\nThe grass is green. The sky is blue"
+    },
+    {
+      "key": "90383",
+      "length": 16384,
+      "depth": 0.25,
+      "ok": true,
+      "generation": " 90383. Remember it. 90383 is the pass key.\nThe"
+    },
+    {
+      "key": "73655",
+      "length": 16384,
+      "depth": 0.25,
+      "ok": true,
+      "generation": " 73655. Remember it. 73655 is the pass key.\nThe"
+    },
+    {
+      "key": "16345",
+      "length": 16384,
+      "depth": 0.25,
+      "ok": true,
+      "generation": " 16345. Remember it. 16345 is the pass key.\nThe"
+    },
+    {
+      "key": "44999",
+      "length": 16384,
+      "depth": 0.25,
+      "ok": true,
+      "generation": " 44999. Remember it. 44999 is the pass key.\nThe"
+    },
+    {
+      "key": "94419",
+      "length": 16384,
+      "depth": 0.25,
+      "ok": true,
+      "generation": " 94419. Remember it. 94419 is the pass key.\nThe"
+    },
+    {
+      "key": "89372",
+      "length": 16384,
+      "depth": 0.25,
+      "ok": true,
+      "generation": " 89372. Remember it. 89372 is the pass key.\nThe"
+    },
+    {
+      "key": "48010",
+      "length": 16384,
+      "depth": 0.25,
+      "ok": true,
+      "generation": " 48010. Remember it. 48010 is the pass key.\nThe"
+    },
+    {
+      "key": "96190",
+      "length": 16384,
+      "depth": 0.25,
+      "ok": true,
+      "generation": " 96190. Remember it. 96190 is the pass key.\nThe"
+    },
+    {
+      "key": "39278",
+      "length": 16384,
+      "depth": 0.25,
+      "ok": true,
+      "generation": " 39278. Remember it. 39278 is the pass key.\nThe"
+    },
+    {
+      "key": "03680",
+      "length": 16384,
+      "depth": 0.25,
+      "ok": true,
+      "generation": " 03680. Remember it. 03680 is the pass key.\nThe"
+    },
+    {
+      "key": "23032",
+      "length": 16384,
+      "depth": 0.5,
+      "ok": true,
+      "generation": " 23032.\nThe grass is green. The sky is blue. The sun"
+    },
+    {
+      "key": "43831",
+      "length": 16384,
+      "depth": 0.5,
+      "ok": true,
+      "generation": " 43831. Remember it. 43831 is the pass key.\nThe"
+    },
+    {
+      "key": "56919",
+      "length": 16384,
+      "depth": 0.5,
+      "ok": true,
+      "generation": " 56919.\nThe pass key is 56919. Remember it. "
+    },
+    {
+      "key": "53217",
+      "length": 16384,
+      "depth": 0.5,
+      "ok": true,
+      "generation": " 53217.\nThe pass key is 53217.\nThe pass key is"
+    },
+    {
+      "key": "25969",
+      "length": 16384,
+      "depth": 0.5,
+      "ok": true,
+      "generation": " 25969. Remember it. 25969 is the pass key.\nThe"
+    },
+    {
+      "key": "74829",
+      "length": 16384,
+      "depth": 0.5,
+      "ok": true,
+      "generation": " 74829. Remember it. 74829 is the pass key.\nThe"
+    },
+    {
+      "key": "86403",
+      "length": 16384,
+      "depth": 0.5,
+      "ok": true,
+      "generation": " 86403. Remember it. 86403 is the pass key.\nThe"
+    },
+    {
+      "key": "61504",
+      "length": 16384,
+      "depth": 0.5,
+      "ok": true,
+      "generation": " 61504. Remember it. 61504 is the pass key.\nThe"
+    },
+    {
+      "key": "48472",
+      "length": 16384,
+      "depth": 0.5,
+      "ok": true,
+      "generation": " 48472.\nThe pass key is 48472. Remember it.\nThe"
+    },
+    {
+      "key": "33501",
+      "length": 16384,
+      "depth": 0.5,
+      "ok": true,
+      "generation": " 33501. Remember it. 33501 is the pass key.\nThe"
+    },
+    {
+      "key": "57549",
+      "length": 16384,
+      "depth": 0.75,
+      "ok": true,
+      "generation": " 57549. Remember it. 57549 is the pass key.\nWhat"
+    },
+    {
+      "key": "58406",
+      "length": 16384,
+      "depth": 0.75,
+      "ok": true,
+      "generation": " 58406. Remember it. 58406 is the pass key.\nWhat"
+    },
+    {
+      "key": "76308",
+      "length": 16384,
+      "depth": 0.75,
+      "ok": false,
+      "generation": " 7638. Remember it. 7638 is the pass key.\nWhat"
+    },
+    {
+      "key": "49909",
+      "length": 16384,
+      "depth": 0.75,
+      "ok": true,
+      "generation": " 49909. Remember it. 49909 is the pass key.\nWhat"
+    },
+    {
+      "key": "31878",
+      "length": 16384,
+      "depth": 0.75,
+      "ok": true,
+      "generation": " 31878. Remember it. 31878 is the pass key.\nWhat"
+    },
+    {
+      "key": "47458",
+      "length": 16384,
+      "depth": 0.75,
+      "ok": true,
+      "generation": " 47458. Remember it. 47458 is the pass key.\nWhat"
+    },
+    {
+      "key": "03596",
+      "length": 16384,
+      "depth": 0.75,
+      "ok": true,
+      "generation": " 03596.\nWhat is the pass key? The pass key is 035"
+    },
+    {
+      "key": "95867",
+      "length": 16384,
+      "depth": 0.75,
+      "ok": true,
+      "generation": " 95867. Remember it. 95867 is the pass key.\nWhat"
+    },
+    {
+      "key": "34709",
+      "length": 16384,
+      "depth": 0.75,
+      "ok": true,
+      "generation": " 34709. Remember it. 34709 is the pass key.\nWhat"
+    },
+    {
+      "key": "95019",
+      "length": 16384,
+      "depth": 0.75,
+      "ok": true,
+      "generation": " 95019. Remember it. 95019 is the pass key.\nWhat"
+    },
+    {
+      "key": "81671",
+      "length": 16384,
+      "depth": 1.0,
+      "ok": true,
+      "generation": " 81671. Remember it. 81671 is the pass key.\nWhat"
+    },
+    {
+      "key": "67597",
+      "length": 16384,
+      "depth": 1.0,
+      "ok": true,
+      "generation": " 67597. Remember it. 67597 is the pass key.\nWhat"
+    },
+    {
+      "key": "49352",
+      "length": 16384,
+      "depth": 1.0,
+      "ok": true,
+      "generation": " 49352.\nThe pass key is 49352.\nThe pass key is"
+    },
+    {
+      "key": "60235",
+      "length": 16384,
+      "depth": 1.0,
+      "ok": true,
+      "generation": " 60235. Remember it. 60235 is the pass key.\nWhat"
+    },
+    {
+      "key": "87340",
+      "length": 16384,
+      "depth": 1.0,
+      "ok": true,
+      "generation": " 87340. Remember it. 87340 is the pass key.\nWhat"
+    },
+    {
+      "key": "94379",
+      "length": 16384,
+      "depth": 1.0,
+      "ok": true,
+      "generation": " 94379. Remember it. 94379 is the pass key.\nWhat"
+    },
+    {
+      "key": "19188",
+      "length": 16384,
+      "depth": 1.0,
+      "ok": true,
+      "generation": " 19188. Remember it. 19188 is the pass key.\nWhat"
+    },
+    {
+      "key": "12414",
+      "length": 16384,
+      "depth": 1.0,
+      "ok": true,
+      "generation": " 12414. Remember it. 12414 is the pass key.\nWhat"
+    },
+    {
+      "key": "08996",
+      "length": 16384,
+      "depth": 1.0,
+      "ok": true,
+      "generation": " 08996. Remember it. 08996 is the pass key.\nWhat"
+    },
+    {
+      "key": "16455",
+      "length": 16384,
+      "depth": 1.0,
+      "ok": true,
+      "generation": " 16455. Remember it. 16455 is the pass key.\nWhat"
+    }
+  ],
+  "source": "outputs/sweeps/rq4_full_ft_yarn/runs/rq4_full_ft_yarn__backbone_lr1e-5"
+}

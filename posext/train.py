@@ -13,6 +13,7 @@ import logging
 import math
 import random
 import time
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -28,11 +29,14 @@ from posext.eval.ppl import perplexity_on_chunks
 from posext.loss import chunked_lm_cross_entropy
 from posext.models import (
     enable_gradient_checkpointing,
-    freeze_backbone,
+    load_backbone,
     load_model,
     log_parameter_counts,
+    save_backbone,
     save_positional,
+    set_trainable,
 )
+from posext.models.build import is_positional
 
 logger = logging.getLogger("posext.train")
 
@@ -187,11 +191,16 @@ def _format_val(record: dict[str, Any]) -> str:
     return "  ".join(f"{k}={v:.4f}" for k, v in record.items() if k not in ("step", "seconds"))
 
 
-def _param_groups(model: torch.nn.Module) -> tuple[list[torch.nn.Parameter], list[torch.nn.Parameter]]:
-    """Split trainable params into frequency scales vs temperature (for per-group clipping)."""
-    freq, temp = [], []
+def _param_groups(
+    model: torch.nn.Module,
+) -> tuple[list[torch.nn.Parameter], list[torch.nn.Parameter], list[torch.nn.Parameter]]:
+    """Split trainable params into frequency scales, temperature, and backbone (backbone=full only)."""
+    freq, temp, backbone = [], [], []
     for name, param in model.named_parameters():
         if not param.requires_grad:
+            continue
+        if not is_positional(name):
+            backbone.append(param)
             continue
         # Temperature tensors in positional.py: log_tau (constant), tau + gamma (adascale).
         leaf = name.rsplit(".", 1)[-1]
@@ -199,37 +208,59 @@ def _param_groups(model: torch.nn.Module) -> tuple[list[torch.nn.Parameter], lis
             temp.append(param)
         else:
             freq.append(param)
-    return freq, temp
+    return freq, temp, backbone
 
 
 def build_optimizer(model: torch.nn.Module, cfg: ExperimentConfig) -> torch.optim.Optimizer:
-    """AdamW on positional params only, no weight decay by default."""
-    params = [p for p in model.parameters() if p.requires_grad]
-    if not params:
+    """AdamW, no weight decay by default: positional params at `lr`, backbone (if trained) at `backbone_lr`."""
+    freq, temp, backbone = _param_groups(model)
+    groups: list[dict[str, Any]] = []
+    if freq or temp:
+        groups.append({"params": freq + temp, "lr": cfg.train.lr, "weight_decay": cfg.train.weight_decay})
+    if backbone:
+        groups.append(
+            {"params": backbone, "lr": cfg.train.backbone_lr, "weight_decay": cfg.train.backbone_weight_decay}
+        )
+    if not groups:
         raise RuntimeError(
             f"Mode {cfg.pos.get('mode')!r} has no trainable positional parameters; "
             "baselines (none/pi/yarn) should be evaluated, not trained."
         )
-    return torch.optim.AdamW(
-        params,
-        lr=cfg.train.lr,
-        betas=cfg.train.betas,
-        weight_decay=cfg.train.weight_decay,
+    return torch.optim.AdamW(groups, betas=cfg.train.betas)
+
+
+def build_scheduler(optimizer: torch.optim.Optimizer, cfg: ExperimentConfig) -> torch.optim.lr_scheduler.LambdaLR:
+    """Linear warmup over `warmup_steps` (all groups), then constant. warmup_steps=0: constant lr."""
+    warmup = cfg.train.warmup_steps
+    return torch.optim.lr_scheduler.LambdaLR(
+        optimizer, lambda i: min(1.0, (i + 1) / warmup) if warmup > 0 else 1.0
     )
 
 
 def clip_gradients(model: torch.nn.Module, cfg: ExperimentConfig) -> float:
-    """Clip grads; optional separate norms for frequency vs temperature groups."""
-    freq, temp = _param_groups(model)
+    """Clip grads; optional separate norms for frequency vs temperature; backbone clipped by grad_clip."""
+    freq, temp, backbone = _param_groups(model)
     total_norm = 0.0
     if cfg.train.clip_freq is not None and freq:
         total_norm = max(total_norm, float(torch.nn.utils.clip_grad_norm_(freq, cfg.train.clip_freq)))
     if cfg.train.clip_temp is not None and temp:
         total_norm = max(total_norm, float(torch.nn.utils.clip_grad_norm_(temp, cfg.train.clip_temp)))
-    if cfg.train.clip_freq is None and cfg.train.clip_temp is None:
-        params = [p for p in model.parameters() if p.requires_grad]
-        total_norm = float(torch.nn.utils.clip_grad_norm_(params, cfg.train.grad_clip))
+    if cfg.train.clip_freq is None and cfg.train.clip_temp is None and (freq or temp):
+        total_norm = float(torch.nn.utils.clip_grad_norm_(freq + temp, cfg.train.grad_clip))
+    if backbone:
+        total_norm = max(total_norm, float(torch.nn.utils.clip_grad_norm_(backbone, cfg.train.grad_clip)))
     return total_norm
+
+
+def autocast_context(cfg: ExperimentConfig, device: torch.device):
+    """backbone=full keeps float32 master weights and computes in `cfg.dtype` via autocast.
+
+    Updates at lr ~1e-5 are far below bf16's resolution, so bf16 weights would mostly not change.
+    Frozen runs load the backbone directly in `cfg.dtype` and need no autocast.
+    """
+    if cfg.train.backbone == "full" and cfg.dtype != "float32":
+        return torch.autocast(device_type=device.type, dtype=DTYPES[cfg.dtype])
+    return nullcontext()
 
 
 def forward_loss(model, batch: dict[str, torch.Tensor], chunk_size: int) -> torch.Tensor:
@@ -258,16 +289,24 @@ def save_train_checkpoint(
     cfg: ExperimentConfig,
     counts: dict[str, Any],
     validation: dict[str, Any] | None = None,
+    scheduler: torch.optim.lr_scheduler.LambdaLR | None = None,
 ) -> None:
-    """Save positional weights + optimizer/step for resume (+ the latest validation round, if any)."""
-    extra: dict[str, Any] = {"experiment": cfg.to_dict(), "parameter_counts": counts, "step": step}
+    """Save positional weights (+ backbone if trained) + optimizer/step for resume (+ latest validation)."""
+    extra: dict[str, Any] = {
+        "experiment": cfg.to_dict(),
+        "parameter_counts": counts,
+        "step": step,
+        "backbone": cfg.train.backbone,
+    }
     if validation is not None:
         extra["validation"] = validation
+    if cfg.train.backbone == "full":
+        save_backbone(model, out_dir)  # before the metadata, so a run that says `full` has its weights
     save_positional(model, out_dir, extra=extra)
-    torch.save(
-        {"step": step, "optimizer": optimizer.state_dict(), "seed": cfg.train.seed},
-        out_dir / CHECKPOINT_NAME,
-    )
+    state = {"step": step, "optimizer": optimizer.state_dict(), "seed": cfg.train.seed}
+    if scheduler is not None:
+        state["scheduler"] = scheduler.state_dict()
+    torch.save(state, out_dir / CHECKPOINT_NAME)
 
 
 def maybe_init_wandb(cfg: ExperimentConfig, disabled: bool) -> Any:
@@ -304,7 +343,10 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
         __import__("yaml").safe_dump(cfg.to_dict(), sort_keys=False)
     )
 
-    dtype = DTYPES[cfg.dtype]
+    full = cfg.train.backbone == "full"
+    # backbone=full: float32 master weights, compute in cfg.dtype under autocast (autocast_context).
+    dtype = torch.float32 if full else DTYPES[cfg.dtype]
+    amp = autocast_context(cfg, device)
     model = load_model(
         cfg.model,
         pos=cfg.pos,
@@ -312,11 +354,12 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
         attn_implementation=cfg.attn_implementation,
         device=device,
     )
-    freeze_backbone(model)
+    set_trainable(model, cfg.train.backbone)
     enable_gradient_checkpointing(model)
     model.train()
     counts = log_parameter_counts(model)
     optimizer = build_optimizer(model, cfg)
+    scheduler = build_scheduler(optimizer, cfg)
 
     start_step = 0
     if resume and (out_dir / CHECKPOINT_NAME).exists():
@@ -324,7 +367,11 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
         from posext.models import load_positional
 
         load_positional(model, out_dir)
+        if full:
+            load_backbone(model, out_dir)
         optimizer.load_state_dict(state["optimizer"])
+        if "scheduler" in state:
+            scheduler.load_state_dict(state["scheduler"])
         start_step = int(state["step"])
         logger.info("Resumed from step %d", start_step)
 
@@ -338,7 +385,8 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
     wb = maybe_init_wandb(cfg, no_wandb)
 
     def validate(step: int) -> dict[str, Any]:
-        record = run_validation(model, val_data, cfg, step)
+        with amp:
+            record = run_validation(model, val_data, cfg, step)
         history.append(record)
         with (out_dir / VAL_HISTORY).open("a") as f:
             f.write(json.dumps(record) + "\n")
@@ -364,7 +412,9 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
     if val_data is not None and cfg.val.at_start and start_step == 0:
         validate(0)
     running = 0.0
+    train_seconds = 0.0  # optimizer steps only (no validation, saving or loading): the RQ4 cost metric
     for step in range(start_step + 1, cfg.train.steps + 1):
+        t_step = time.time()
         try:
             batch = next(data_iter)
         except StopIteration:
@@ -372,14 +422,17 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
             batch = next(data_iter)
 
         optimizer.zero_grad(set_to_none=True)
-        loss = forward_loss(model, batch, cfg.train.logit_chunk_size)
+        with amp:
+            loss = forward_loss(model, batch, cfg.train.logit_chunk_size)
         if not torch.isfinite(loss):
             raise RuntimeError(f"Non-finite loss at step {step}: {loss.item()}")
         loss.backward()
         grad_norm = clip_gradients(model, cfg)
         optimizer.step()
+        scheduler.step()
 
-        running += float(loss.item())
+        running += float(loss.item())  # .item() waits for the GPU, so t_step covers the whole step
+        train_seconds += time.time() - t_step
         if step % cfg.train.log_every == 0 or step == 1:
             avg = running / min(step - start_step, cfg.train.log_every)
             running = 0.0
@@ -400,7 +453,7 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
         if val_data is not None and (step % cfg.val.every == 0 or step == cfg.train.steps):
             record = validate(step)
         if step % cfg.train.save_every == 0 or step == cfg.train.steps:
-            save_train_checkpoint(out_dir, model, optimizer, step, cfg, counts, validation=record)
+            save_train_checkpoint(out_dir, model, optimizer, step, cfg, counts, validation=record, scheduler=scheduler)
             logger.info("Saved checkpoint at step %d -> %s", step, out_dir)
 
     results = {
@@ -411,6 +464,11 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
         "epochs": epochs,
         "output_dir": str(out_dir),
         "seconds": time.time() - t0,
+        "backbone": cfg.train.backbone,
+        # Training cost for the RQ4 comparison: optimizer steps only (validation is in
+        # validation.seconds; checkpoint saves and model loading are excluded). Steps of this job only.
+        "train_seconds": train_seconds,
+        "seconds_per_step": train_seconds / max(cfg.train.steps - start_step, 1),
         # Peak GPU memory of this process (None on CPU/MPS), to check headroom on 40-48 GB cards.
         "peak_gpu_memory_gb": (
             round(torch.cuda.max_memory_allocated(device) / 2**30, 2) if device.type == "cuda" else None

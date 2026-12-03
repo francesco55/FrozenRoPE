@@ -1,0 +1,49 @@
+# RQ4 variant A: full fine-tuning with positions FIXED at grid-tuned YaRN (configs/rq1/yarn_tuned.yaml).
+# Every backbone weight trains; no positional parameters. Same data budget as the one-epoch RQ1
+# configs (500 distinct 16k chunks, batch 1, 500 steps), so it is compared like for like.
+# Sweep the backbone lr: --sweep train.backbone_lr=1e-5,2e-5,5e-5
+# Memory: 28.7 GB peak measured (smoke job 9046013), so any 40+ GB card works. For the cost
+# comparison with RQ1, pin the GPU type (pipeline --gpu-type L40S) and record it.
+name: rq4_full_ft_yarn
+seed: 0
+model: allenai/OLMo-2-0425-1B
+dtype: bfloat16  # compute dtype (autocast); weights stay float32 under backbone=full
+attn_implementation: sdpa
+pos:
+  mode: yarn
+  yarn:
+    factor: 4.0
+    beta_fast: 64.0
+    beta_slow: 2.0
+    attention_factor: 1.2
+data:
+  regime: long
+  split: train
+  seq_len: 16384
+  target_len: 16384
+  max_sequences: 500  # = steps x batch_size: one epoch, each chunk seen once
+  max_chunks_per_book: 1
+train:
+  steps: 500
+  batch_size: 1
+  backbone: full
+  backbone_lr: 2.0e-5
+  backbone_weight_decay: 0.0
+  warmup_steps: 25
+  grad_clip: 1.0
+  logit_chunk_size: 2048
+  log_every: 10
+  save_every: 250  # each save writes ~5 GB weights + ~10 GB optimizer state (overwritten)
+output_dir: outputs/rq4_full_ft_yarn
+val:  # same rounds as RQ1, but no snapshots (each would be a full model)
+  every: 100
+  snapshots: false
+  ppl_lengths: [4096, 16384]
+  ppl_max_sequences: 8
+  passkey_lengths: [16384]
+  passkey_depths: [0.0, 0.25, 0.5, 0.75, 1.0]
+  passkey_n_per_cell: 6
+wandb:
+  enabled: false
+  project: frozenrope
+  run_name: rq4_full_ft_yarn

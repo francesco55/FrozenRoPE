@@ -206,7 +206,8 @@ def expand_variants(
         if isinstance(raw.get("wandb"), dict):
             raw["wandb"]["run_name"] = name
         cfg = config_from_dict(raw)  # rejects unknown keys and bad pos settings
-        trainable = cfg.pos.get("mode", "none") not in TRAINING_FREE_MODES
+        # backbone=full (RQ4) trains even with a training-free pos mode (e.g. fixed tuned YaRN).
+        trainable = cfg.pos.get("mode", "none") not in TRAINING_FREE_MODES or cfg.train.backbone != "frozen"
         if trainable:
             if cfg.train.steps < 1:
                 raise ValueError(f"{name}: train.steps must be >= 1")

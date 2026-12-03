@@ -1,0 +1,55 @@
+# RQ4 variant B: full fine-tuning AND learned positions together: per-head frequencies + AdaScale
+# temperature started from default YaRN (exactly the best RQ1 model). Backbone at backbone_lr,
+# positional params at lr. Same data budget as the one-epoch RQ1 configs (500 x 16k, batch 1, 500 steps).
+# Run once, at variant A's best backbone_lr: set train.backbone_lr below to A's winner before submitting.
+# Memory: 28.7 GB peak measured (smoke job 9046013), so any 40+ GB card works. For the cost
+# comparison with RQ1, pin the GPU type (pipeline --gpu-type L40S) and record it.
+name: rq4_full_ft_yarn_temp
+seed: 0
+model: allenai/OLMo-2-0425-1B
+dtype: bfloat16  # compute dtype (autocast); weights stay float32 under backbone=full
+attn_implementation: sdpa
+pos:
+  mode: learned_freq_temp
+  granularity: head
+  init_from_yarn: true  # starts exactly at default YaRN (frequencies + attention scaling)
+  temp:
+    form: adascale
+    length_source: tokens
+  yarn:  # DEFAULT YaRN, as the best RQ1 model (results/sweeps/temp_head_inityarn: start scale 1.30 = f^2)
+    factor: 4.0
+data:
+  regime: long
+  split: train
+  seq_len: 16384
+  target_len: 16384
+  max_sequences: 500  # = steps x batch_size: one epoch, each chunk seen once
+  max_chunks_per_book: 1
+train:
+  steps: 500
+  batch_size: 1
+  lr: 1.0e-2  # positional params; selected for the best RQ1 model (1e-2 vs 3e-2 by val PPL@16k)
+  weight_decay: 0.0
+  clip_freq: 1.0
+  clip_temp: 1.0
+  backbone: full
+  backbone_lr: 2.0e-5
+  backbone_weight_decay: 0.0
+  warmup_steps: 25
+  grad_clip: 1.0
+  logit_chunk_size: 2048
+  log_every: 10
+  save_every: 250  # each save writes ~5 GB weights + ~10 GB optimizer state (overwritten)
+output_dir: outputs/rq4_full_ft_yarn_temp
+val:  # same rounds as RQ1, but no snapshots (each would be a full model)
+  every: 100
+  snapshots: false
+  ppl_lengths: [4096, 16384]
+  ppl_max_sequences: 8
+  passkey_lengths: [16384]
+  passkey_depths: [0.0, 0.25, 0.5, 0.75, 1.0]
+  passkey_n_per_cell: 6
+wandb:
+  enabled: false
+  project: frozenrope
+  run_name: rq4_full_ft_yarn_temp

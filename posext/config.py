@@ -62,6 +62,19 @@ class TrainHyperParams:
     log_every: int = 10
     save_every: int = 100
     seed: int = 0
+    # RQ4: which backbone weights train. `frozen` = positional-only (RQ1-RQ3); `full` = every
+    # weight trains too (full fine-tuning / continued pretraining). LoRA is a separate mode.
+    backbone: str = "frozen"
+    backbone_lr: float = 1e-5  # full only; `lr` stays the positional learning rate
+    backbone_weight_decay: float = 0.0
+    warmup_steps: int = 0  # linear warmup for every param group, then constant lr
+
+    def __post_init__(self) -> None:
+        """Validate the backbone mode and schedule."""
+        if self.backbone not in ("frozen", "full"):
+            raise ValueError(f"train.backbone must be 'frozen' or 'full', got {self.backbone!r}")
+        if self.warmup_steps < 0:
+            raise ValueError(f"train.warmup_steps must be >= 0, got {self.warmup_steps}")
 
 
 @dataclass
@@ -145,6 +158,9 @@ class ExperimentConfig:
             self.train.seed = self.seed
         # Validate pos early so typos fail before downloading weights.
         PosConfig.from_dict(self.pos)
+        if self.train.backbone == "full" and self.val.enabled and self.val.snapshots:
+            # A snapshot would be the whole model (~5 GB) at every validation round.
+            raise ValueError("train.backbone=full needs val.snapshots: false (each snapshot would be a full model)")
 
     def to_dict(self) -> dict[str, Any]:
         """JSON/YAML-serializable dict (stores with results)."""

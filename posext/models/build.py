@@ -44,6 +44,7 @@ MODEL_FACTS: dict[str, Any] = {
 POSITIONAL_PREFIX = "model.posext."
 WEIGHTS_FILE = "positional.safetensors"
 CONFIG_FILE = "positional_config.json"
+BACKBONE_FILE = "backbone.safetensors"  # only for runs trained with backbone=full (RQ4)
 FORMAT_VERSION = 1
 
 # Keys of the stock config dict that must not be forwarded to Olmo2PosExtConfig.
@@ -109,6 +110,17 @@ def freeze_backbone(model: torch.nn.Module) -> list[str]:
         if is_positional(name):
             trainable.append(name)
     return trainable
+
+
+def set_trainable(model: torch.nn.Module, backbone: str = "frozen") -> list[str]:
+    """`frozen`: only positional parameters train (freeze_backbone). `full`: every parameter trains."""
+    if backbone == "frozen":
+        return freeze_backbone(model)
+    if backbone != "full":
+        raise ValueError(f"backbone must be 'frozen' or 'full', got {backbone!r}")
+    for param in model.parameters():
+        param.requires_grad_(True)
+    return [name for name, _ in model.named_parameters()]
 
 
 def count_parameters(model: torch.nn.Module) -> dict[str, Any]:
@@ -199,6 +211,38 @@ def load_positional(model: Olmo2PosExtForCausalLM, run_dir: str | Path) -> None:
         param.copy_(saved[name])  # in place: keeps float32 and the Parameter object
 
 
+def _backbone_params(model: torch.nn.Module) -> dict[str, torch.nn.Parameter]:
+    """Every non-positional parameter (named_parameters drops tied duplicates)."""
+    return {n: p for n, p in model.named_parameters() if not is_positional(n)}
+
+
+def save_backbone(model: torch.nn.Module, out_dir: str | Path) -> Path:
+    """Save the (fully fine-tuned) backbone weights next to the positional files, in their own dtype.
+
+    Kept in the training dtype (float32 master weights under backbone=full) so resuming is exact;
+    load_trained casts to the evaluation dtype.
+    """
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    tensors = {n: p.detach().to("cpu").contiguous() for n, p in _backbone_params(model).items()}
+    save_file(tensors, out / BACKBONE_FILE)
+    return out / BACKBONE_FILE
+
+
+@torch.no_grad()
+def load_backbone(model: torch.nn.Module, run_dir: str | Path) -> None:
+    """Load saved backbone weights into `model` strictly (same names and shapes), casting dtype."""
+    saved = load_file(Path(run_dir) / BACKBONE_FILE)
+    params = _backbone_params(model)
+    missing, unexpected = sorted(set(params) - set(saved)), sorted(set(saved) - set(params))
+    if missing or unexpected:
+        raise ValueError(f"Backbone weights mismatch: missing={missing[:5]}, unexpected={unexpected[:5]}")
+    for name, param in params.items():
+        if saved[name].shape != param.shape:
+            raise ValueError(f"Shape mismatch for {name}: saved {tuple(saved[name].shape)}, model {tuple(param.shape)}")
+        param.copy_(saved[name])
+
+
 def load_trained(
     run_dir: str | Path,
     *,
@@ -207,7 +251,11 @@ def load_trained(
     attn_implementation: str = "sdpa",
     device: str | torch.device | None = None,
 ) -> Olmo2PosExtForCausalLM:
-    """Rebuild a trained model: base checkpoint + saved positional config and parameters."""
+    """Rebuild a trained model: base checkpoint + saved positional config and parameters.
+
+    Runs trained with backbone=full also carry their own backbone weights (backbone.safetensors),
+    which replace the base checkpoint's.
+    """
     meta = read_positional_config(run_dir)
     model = load_model(
         base_model or meta["base_model"],
@@ -217,4 +265,8 @@ def load_trained(
         device=device,
     )
     load_positional(model, run_dir)
+    if meta.get("backbone", "frozen") == "full":
+        if not (Path(run_dir) / BACKBONE_FILE).is_file():
+            raise FileNotFoundError(f"{run_dir} was trained with backbone=full but has no {BACKBONE_FILE}")
+        load_backbone(model, run_dir)
     return model
