@@ -90,6 +90,17 @@ Branch `chore/skeleton-setup`. Update this list as steps land.
     `scripts/scc/queue_experiment_plan.sh` (all arms, arm list left to the implementer);
     `posext/tradeoff.py` (retrieval vs trainable params / GPU-hours table + plot). Tests:
     `test_pipeline.py`, `test_train.py`, `test_ruler.py`, `test_tradeoff.py`.
+  - RULER depth analysis (2026-12-03, `posext/eval/ruler_depth.py`, README "RULER by depth"):
+    accuracy by gold-needle depth (Wilson CIs) + wrong-answer kinds (distractor copy with source
+    depth / needle offset vs a uniform-random-distractor baseline, query/needle key repeats,
+    hallucinated, no value). Single-answer NIAH tasks only; depth in tokens within the context
+    (agrees with RULER's `token_position_answer` within 0.5 pts). Written by `ruler_merge` as
+    `test_ruler_depth_<v>.json`; backfill `pipeline ruler_depth <sweeps>`. Tests: `test_ruler_depth.py`.
+  - Passkey depth analysis (2026-12-03, `posext/eval/passkey_depth.py`, README "Passkey by depth"):
+    from saved `test_passkey_*.json` details, accuracy by length x depth (Wilson CIs), share of wrong
+    answers per cell, and wrong-answer kinds (near miss: dropped/added/substituted digit or key
+    fragment; other number; filler incl. broken filler; other text). All-correct models are skipped.
+    Not a pipeline stage. Tests: `test_passkey_depth.py`.
 - [x] 8. `posext/baselines/yarn_grid.py` (val PPL @16k + val passkey → combined z-score).
 - [x] 9. `scripts/scc/{train,eval,yarn_grid}.qsub` (placeholders) + README run instructions.
   RQ4 LoRA: `posext/rq4.py` + `configs/rq4/` (peft on W_Q/W_K; `uv sync --extra lora`).
