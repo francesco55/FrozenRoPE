@@ -1,5 +1,9 @@
 # Cost / efficiency x-axis: considerations
 
+> **Update 2026-12-03:** GPU-hours are not used as a figure axis after all, and jobs are no
+> longer pinned to one GPU type (any Ampere+ GPU with >= 40 GB; 48 GB for full FT). The GPU-hours
+> discussion below is kept for reference.
+
 Companion to `1202ExperimentPlan.md` (2026-12-02). Question: what to put on the x-axis when
 comparing retrieval (RULER / passkey) across methods that train very different numbers of
 parameters (positional-only, LoRA, full fine-tuning).

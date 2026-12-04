@@ -162,7 +162,7 @@ still uses `students/$USER` paths; the shared data is found only via
 | Short-context eval (HellaSwag / ARC / PIQA) | [team] | add for each arm's selected model (forgetting under LoRA / full FT) |
 | Seeds | [team] | second seed only for arms that end up close |
 | Retrain old configs | needed | `configs/rq1/followup/` uses 100 chunks x 5 epochs; retrain from the 1-epoch, 500-sequence configs |
-| Figures | **decided** (2026-12-02) | main: retrieval vs trainable parameters; scaling: vs GPU-hours on one pinned GPU type (training tokens also logged); efficiency table. The plan's "training FLOPs" axis is not used: at a fixed data budget every arm costs about the same per token (backward through the whole model in all arms; full FT adds only the weight gradients, ~1.5x), so FLOPs barely separate the arms. `posext.tradeoff` builds the table and both panels |
+| Figures | **decided** (2026-12-02) | main: retrieval vs trainable parameters; efficiency table. **Update 2026-12-03:** GPU-hours dropped as an axis, so jobs are no longer pinned to one GPU type (any Ampere+ >= 40 GB; 48 GB for full FT); GPU-hours and tokens are still logged. The plan's "training FLOPs" axis is not used: at a fixed data budget every arm costs about the same per token (backward through the whole model in all arms; full FT adds only the weight gradients, ~1.5x), so FLOPs barely separate the arms. `posext.tradeoff` builds the table and both panels |
 
 ## 6. Cost estimate (rough)
 
@@ -173,8 +173,8 @@ Measured RULER rate at batch size 1: ~1.05 s/sample averaged over 4k / 8k / 16k 
 test ~5-8 h, training ~10-20 h (full FT dominates; not measured yet) -> **~60-75 GPU-hours**.
 (The earlier ~30 h assumed batching would pay off; it doesn't.) The training-budget sweep for the
 scaling figure multiplies the training share. Full fine-tuning needs >= 48 GB GPUs (the FFT smoke
-run used an RTX PRO 6000, 96 GB); pin one GPU type for everything on a figure (step time differs
-~1.5x across SCC GPU types).
+run used an RTX PRO 6000, 96 GB); GPU type is not pinned (GPU-hours are not a figure axis since
+2026-12-03; step time differs ~1.5x across SCC GPU types, so don't compare GPU-hours across runs).
 
 ## 7. Runbook for the owners (once sections 3-4 are done)
 
@@ -183,9 +183,9 @@ Short version for teammates: `Documentation/running_jobs.md`.
 ```bash
 cd /projectnb/cs599b1/projects/FrozenRoPE/FrozenRoPE
 # 1. edit the ARMS list in the script (YaRN vs PI, PosExt variants, lr grids, sweep keys)
-GPU_TYPE=<type> bash scripts/scc/queue_experiment_plan.sh --dry-run   # checks configs, prints qsub commands
-GPU_TYPE=<type> bash scripts/scc/queue_experiment_plan.sh             # queues every arm + baselines
-ONLY=xp_lora_qk_yarn GPU_TYPE=<type> bash scripts/scc/queue_experiment_plan.sh   # one arm
+bash scripts/scc/queue_experiment_plan.sh --dry-run   # checks configs, prints qsub commands
+bash scripts/scc/queue_experiment_plan.sh             # queues every arm + baselines (any GPU that fits)
+ONLY=xp_lora_qk_yarn bash scripts/scc/queue_experiment_plan.sh   # one arm
 uv run python -m posext.pipeline status outputs/sweeps/xp_*           # progress, results
 uv run --with matplotlib python -m posext.tradeoff outputs/sweeps/xp_* --plot   # table + figure
 ```
@@ -204,6 +204,29 @@ is missing (two LoRA-all arms are placeholders `TODO_*.yaml`).
   other extras (lm-eval, RULER's nltk etc.) from the venv; the new script uses `uv sync --inexact`.
 - If RULER data were missing, every sweep would queue its own prepare job writing the same files;
   the data is ready on SCC, so this does not happen, but don't delete `posext_data/ruler/`.
+
+### Where the experiment-plan outputs live (checked 2026-12-03)
+
+All 10 arms finished 2026-12-03 (`xp_pos_only`, `xp_lora_{qk,all}_{yarn,pos}`, `xp_fft_{yarn,pos}`,
+`xp_base_{none,pi,yarn_tuned}`). Everything is **inside the repo checkout**
+`R=/projectnb/cs599b1/projects/FrozenRoPE/FrozenRoPE`, not in the base project folder (which only
+holds the shared caches: `posext_data/`, `hf_home/`, `RULER/`, `nltk_data/`, `uv_python/`).
+
+| what | path (relative to `$R`) | git |
+|---|---|---|
+| test results (PPL, passkey, RULER) | `results/sweeps/xp_<arm>/test_{ppl,passkey,ruler}_<variant>.json` | **not ignored** (untracked, committable) |
+| job logs | `outputs/sweeps/xp_<arm>/logs/` | ignored |
+| plan, selection | `outputs/sweeps/xp_<arm>/{plan,selection}.json` | ignored |
+| run dir per variant (both lrs) | `outputs/sweeps/xp_<arm>/runs/<variant>/` | ignored |
+| positional params | `.../runs/<variant>/positional.safetensors` + `positional_config.json` | ignored |
+| LoRA weights | `.../runs/<variant>/lora.safetensors` + `lora_config.json` (12 MB) | ignored |
+| FFT weights | `.../runs/<variant>/full.safetensors` (3 GB) | ignored |
+| resume state | `.../runs/<variant>/train_state.pt` (6 GB for FFT) | ignored |
+| val metrics, cost | `.../runs/<variant>/{val_ppl,val_passkey,val_ruler}.json`, `train_summary.json`, `val_history.jsonl` | ignored |
+| RULER test predictions | `outputs/sweeps/xp_<arm>/ruler_test/<variant>/<length>/<task>.jsonl` | ignored |
+| tradeoff table | `outputs/plots/tradeoff/tradeoff.{md,csv,json}` | ignored |
+
+Disk: the FFT arms use 17 GB each, mostly `train_state.pt`. Delete those once no resume is needed.
 
 ## 8. Cleanup after handoff
 
@@ -226,7 +249,7 @@ is missing (two LoRA-all arms are placeholders `TODO_*.yaml`).
 5. **Implementer:** fill the ARMS list (YaRN vs PI, PosExt variants, lr grids; write the two
    LoRA-all configs), check every arm config is 500 x 16k one epoch, then a `--dry-run`, then a
    one-arm smoke:
-   `PREFIX=smoke ONLY=smoke_<arm> GPU_TYPE=<type> bash scripts/scc/queue_experiment_plan.sh --sweep train.steps=20 --ruler-max-samples 5`.
+   `PREFIX=smoke ONLY=smoke_<arm> bash scripts/scc/queue_experiment_plan.sh --sweep train.steps=20 --ruler-max-samples 5`.
 6. Queue everything; read results with `posext.tradeoff`.
 7. Cleanup (section 8).
 

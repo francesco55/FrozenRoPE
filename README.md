@@ -106,6 +106,39 @@ Results: `results/ruler_<tag>_<split>.json` (score per task and length, averages
 where it stopped, so a job that hits its wall time can be resubmitted unchanged. Use
 `--max-samples N` for a quick check and `--tasks vt,...` for other RULER tasks.
 
+**RULER by depth (`posext/eval/ruler_depth.py`, CPU, no model).** Two distributions from saved
+predictions, for the single-answer NIAH tasks (`niah_single_*`, `niah_multikey_*`):
+1. accuracy by depth of the correct needle (10 bins, Wilson 95% intervals);
+2. what each wrong answer is: `distractor` (another needle's value; source depth, needle-order
+   offset), `query_key` / `needle_key` (repeats a key; multikey_3 has UUID keys),
+   `other_context`, `hallucinated` (right shape, not in the prompt), `no_value`. Distractor copies
+   are binned by source depth next to the bins expected if the model picked a distractor
+   uniformly at random (`source_uniform_expected`).
+
+Depth = first token of the needle / context length in tokens (RULER's preamble and question
+excluded); it matches RULER's own `token_position_answer` within 0.5 points. Predictions are joined
+to the data on `index` and must carry the data file's sha256.
+
+```bash
+uv run python -m posext.eval.ruler_depth analyze --pred-dir outputs/sweeps/<s>/ruler_test/<setting> \
+    --out results/sweeps/<s>/test_ruler_depth_<setting>.json [--samples-out <per-sample>.jsonl]
+uv run python -m posext.eval.ruler_depth compare results/sweeps/*/test_ruler_depth_*.json --length 16384
+uv run --with matplotlib python -m posext.eval.ruler_depth plot results/sweeps/*/test_ruler_depth_*.json --out depth.png
+uv run python -m posext.pipeline ruler_depth outputs/sweeps/*     # backfill finished sweeps
+```
+The pipeline's `ruler_merge` stage writes `test_ruler_depth_<setting>.json` automatically, and
+`pipeline status` shows it. ~50 s per model and length on one CPU (tokenizing the prompts).
+
+**Passkey by depth (`posext/eval/passkey_depth.py`, CPU, no model).** From the per-prompt details
+in `test_passkey_*.json`: accuracy by length x depth (Wilson 95% intervals), where the wrong answers
+fall, and what they are (`near_miss` = the key with a digit dropped/added/changed or a 2+-digit
+fragment of it, `other_number`, `filler` = repeated haystack text, `other_text`). Models with no
+wrong answers are listed but not analysed.
+
+```bash
+uv run python -m posext.eval.passkey_depth analyze results/sweeps/*/test_passkey_*.json --out-dir results/depth/passkey
+```
+
 **Faster RULER (opt-in).** Cost is decoding, not prefill: 128 greedy tokens per sample at
 batch size 1, and 67% of answers run to the cap. Measured on the 16 cached test runs, at
 batch size 1 one model's test split takes ~5.5 GPU-h.
@@ -182,7 +215,7 @@ uv run python -m posext.pipeline status outputs/sweeps/<name>     # check progre
   If you sweep `train.steps`, sweep `data.max_sequences` with it. `configs/rq1/followup/` are
   records of the earlier runs (100 chunks x 5 epochs, no `val:`) and were left unchanged.
 - **Where things go:** `outputs/sweeps/<name>/` (plan, generated configs, `runs/<setting>/`,
-  `selection.json`, `logs/`); test results in `results/sweeps/<name>/test_{ppl,passkey,ruler}_<setting>.json`.
+  `selection.json`, `logs/`); test results in `results/sweeps/<name>/test_{ppl,passkey,ruler,ruler_depth}_<setting>.json`.
 - **Safe to re-run:** the same command with the same `--name` resubmits and skips finished
   work (training resumes, RULER resumes). A different sweep under an existing name is refused.
   Sweeps submitted before 2026-11-30 count as different (the plan gained `selection.passkey_length`):
@@ -199,8 +232,8 @@ uv run python -m posext.pipeline status outputs/sweeps/<name>     # check progre
   re-runs test passkey (seed 1) on each sweep's selected model and writes
   `test_passkey_n50_<setting>.json` next to the original; sweeps still running wait for their
   selection. `status` shows the extra result.
-- **Options:** `--name`, `--gpu-type A100` (pin one GPU type for final numbers; SCC has few
-  A100s, so expect longer waits), `--max-concurrent N`, `--no-ruler`, `--train-hours` (6, or 1
+- **Options:** `--name`, `--gpu-type A100` (optional pin; by default any Ampere+ GPU with
+  `--gpu-memory` (40G) or more, since GPU-hours are not a figure axis; full FT: `--gpu-memory 48G`), `--max-concurrent N`, `--no-ruler`, `--train-hours` (6, or 1
   for baselines), `--test-hours 4`, `--ruler-hours 12` (per RULER array task),
   `--ruler-max-batch-tokens`, `--ruler-max-new-tokens`, `--ruler-split-tasks` (see "Faster RULER"),
   `--ruler-val`, `--test-ppl-max-sequences 500` (test PPL count, if different from validation's).
@@ -212,16 +245,22 @@ uv run python -m posext.pipeline status outputs/sweeps/<name>     # check progre
 **Experiment plan (all arms at once):** `scripts/scc/queue_experiment_plan.sh` queues every arm of
 `Documentation/1202ExperimentPlan.md` plus the baselines with one protocol (RULER validation
 selection, passkey 500 per length, test PPL 500 per length, in-training passkey at 16k only).
-`GPU_TYPE` is required; the arm list (YaRN vs PI, PosExt variants, learning rates) is left to the
+Jobs are not pinned to a GPU type (`GPU_TYPE` optional); the arm list (YaRN vs PI, PosExt variants, learning rates) is left to the
 implementer and marked in the script. Then the table behind the figures:
 
 ```bash
-GPU_TYPE=<type> bash scripts/scc/queue_experiment_plan.sh --dry-run
+bash scripts/scc/queue_experiment_plan.sh --dry-run
 uv run --with matplotlib python -m posext.tradeoff outputs/sweeps/xp_* --plot   # outputs/plots/tradeoff/
 ```
 
 `posext.tradeoff` writes one row per arm: selected setting, trainable parameters, GPU-hours
-(selected run and whole sweep; other GPU types flagged), test RULER / passkey / PPL.
+(selected run and whole sweep; other GPU types flagged), test RULER / passkey / PPL, and every
+RULER task at every length (`ruler:<task>@<L>`). The y axis is `--metric` (default `ruler@16384`;
+also `ruler_avg`, `passkey@16384`, `ruler:niah_multikey_2@16384`), or the mean over a task/length
+subset with `--tasks 'niah_single_*' --lengths 16384` (names or globs; omitted = all). The
+dashed line is the best score reached with at most that many trainable parameters. `--gpu-hours` adds a
+second panel against training GPU-hours. Use `--name`
+to keep several figures side by side.
 
 **Shared folder:** with the checkout in `/projectnb/cs599b1/projects/FrozenRoPE/FrozenRoPE`,
 `env.sh` takes code, data, RULER, nltk, the uv Python (and `hf_home/` if copied) from

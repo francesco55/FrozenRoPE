@@ -5,8 +5,9 @@
 - **Goal:** `1202ExperimentPlan.md`: 7 arms (PosExt only; LoRA Q/K, LoRA all-linear and full FT,
   each with YaRN/PI or with PosExt) + baselines (none, PI, tuned YaRN), same data for all (500 x 16k,
   one epoch). Status and background: `handoff.md`.
-- **Decided:** figures plot test retrieval vs **trainable parameters** (main) and vs **GPU-hours**
-  on one pinned GPU type (scaling), not FLOPs. Selection on validation RULER @16k (2,400 samples).
+- **Decided:** figures plot test retrieval vs **trainable parameters**, not FLOPs. GPU-hours are
+  **not** a figure axis (2026-12-03), so jobs are **not pinned to a GPU type**: any Ampere+ GPU
+  with >= 40 GB (48 GB for full FT) is fine. GPU-hours are still logged in `train_summary.json`. Selection on validation RULER @16k (2,400 samples).
   In-training passkey @16k only (100 prompts); passkey 500 per length and test PPL 500 per length
   at the end. RULER keeps its 128-token budget, batch size 1 (batching was measured: no speedup).
 - **Decided for this queue:** YaRN (grid-tuned) for the training-free RoPE arms; PosExt =
@@ -44,19 +45,19 @@ extras from the shared venv. If you must add one, use `uv sync --inexact --extra
 
 1. Pick the arms: edit the `ARMS` list at the top of `scripts/scc/queue_experiment_plan.sh`
    (config, learning rates). Each config must train on 500 x 16k sequences, one epoch.
-2. Check, then submit. `GPU_TYPE` pins every job to one GPU type (full fine-tuning needs >= 48 GB;
-   `qgpus` lists the types):
+2. Check, then submit. Jobs take any GPU that fits (Ampere+, >= 40 GB; the full-FT arms ask for
+   48 GB via `--gpu-memory 48G`). `GPU_TYPE=<type>` pins one type if ever needed (`qgpus` lists them):
 
 ```bash
-GPU_TYPE=<type> bash scripts/scc/queue_experiment_plan.sh --dry-run    # checks configs, prints jobs
-GPU_TYPE=<type> bash scripts/scc/queue_experiment_plan.sh              # submits all arms + baselines
-ONLY=xp_lora_qk_yarn GPU_TYPE=<type> bash scripts/scc/queue_experiment_plan.sh   # one arm
+bash scripts/scc/queue_experiment_plan.sh --dry-run    # checks configs, prints jobs
+bash scripts/scc/queue_experiment_plan.sh              # submits all arms + baselines
+ONLY=xp_lora_qk_yarn bash scripts/scc/queue_experiment_plan.sh   # one arm
 ```
 
 New config or arm? Smoke it first (20 steps, 5 RULER samples, separate names):
 
 ```bash
-PREFIX=smoke ONLY=smoke_lora_qk_yarn GPU_TYPE=<type> bash scripts/scc/queue_experiment_plan.sh \
+PREFIX=smoke ONLY=smoke_lora_qk_yarn bash scripts/scc/queue_experiment_plan.sh \
     --sweep train.steps=20 --ruler-max-samples 5
 ```
 
@@ -64,7 +65,7 @@ PREFIX=smoke ONLY=smoke_lora_qk_yarn GPU_TYPE=<type> bash scripts/scc/queue_expe
 
 ```bash
 bash scripts/scc/pipeline.sh <config.yaml> --sweep train.lr=1e-3,3e-3 --name <name> \
-    --gpu-type <type> --metric ruler --ruler-split-tasks --dry-run    # drop --dry-run to submit
+    --metric ruler --ruler-split-tasks --dry-run    # drop --dry-run to submit
 ```
 
 ## Watch and collect
