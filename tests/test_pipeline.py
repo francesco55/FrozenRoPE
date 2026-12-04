@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import shutil
 from pathlib import Path
@@ -156,7 +157,7 @@ def test_submit_chains_jobs_and_is_idempotent(repo: Path) -> None:
                       "sw-rulermerge-t1"]
     train, prep, select, test, ruler, merge = calls
     assert train[train.index("-t") + 1] == "1-2" and train[train.index("-tc") + 1] == "1"
-    assert "gpu_type=A100" in train and "gpus=1" in train
+    assert "gpu_type=A100" in train and "gpus=1" in train and "gpu_memory=40G" in train
     assert "STAGE=variant" in train[train.index("-v") + 1]
     assert "-hold_jid" not in train and "-hold_jid" not in prep
     assert prep[-1].endswith("ruler_prepare.qsub") and "SPLIT=test" in prep[prep.index("-v") + 1]
@@ -702,3 +703,14 @@ def test_test_ppl_count_separate_from_validation(repo: Path) -> None:
     assert "test_ppl_max_sequences" not in plain["eval"]
     test = pl._ppl_args(plain, "test")
     assert test[test.index("--max-sequences") + 1] == "50"
+
+
+def test_gpu_resources_unpinned_by_default() -> None:
+    """Default request: any Ampere+ GPU with >= 40 GB, no type; FFT raises the memory floor."""
+    default = pl.gpu_resources(argparse.Namespace(gpu_type=None, gpu_memory=None))
+    assert "gpu_c=8.0" in default and "gpu_memory=40G" in default
+    assert not any(r.startswith("gpu_type=") for r in default)
+    fft = pl.gpu_resources(argparse.Namespace(gpu_type=None, gpu_memory="48G"))
+    assert "gpu_memory=48G" in fft and "gpu_memory=40G" not in fft
+    pinned = pl.gpu_resources(argparse.Namespace(gpu_type="L40S", gpu_memory="48G"))
+    assert "gpu_type=L40S" in pinned

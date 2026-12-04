@@ -7,11 +7,11 @@
 #      passkey 500 per length, RULER 12,000 samples.
 # Run on an SCC LOGIN node from the checkout you want to run (normally the shared one):
 #
-#   GPU_TYPE=<type> bash scripts/scc/queue_experiment_plan.sh --dry-run   # checks + qsub commands
-#   GPU_TYPE=<type> bash scripts/scc/queue_experiment_plan.sh             # queue everything
-#   ONLY=xp_lora_qk_yarn,xp_base_none GPU_TYPE=<type> bash scripts/scc/queue_experiment_plan.sh
+#   bash scripts/scc/queue_experiment_plan.sh --dry-run   # checks + qsub commands
+#   bash scripts/scc/queue_experiment_plan.sh             # queue everything
+#   ONLY=xp_lora_qk_yarn,xp_base_none bash scripts/scc/queue_experiment_plan.sh
 #   # smoke one arm under a scratch prefix: other arguments go to every pipeline call
-#   PREFIX=smoke ONLY=smoke_lora_qk_yarn GPU_TYPE=<type> bash scripts/scc/queue_experiment_plan.sh \
+#   PREFIX=smoke ONLY=smoke_lora_qk_yarn bash scripts/scc/queue_experiment_plan.sh \
 #       --sweep train.steps=20 --ruler-max-samples 5
 #
 # Then: uv run python -m posext.pipeline status outputs/sweeps/xp_*
@@ -19,8 +19,10 @@
 # Re-running is safe: finished work is skipped, killed jobs resume. A changed arm needs a new name.
 #
 # Variables:
-#   GPU_TYPE            required: pins every GPU job to one type (figure costs must come from
-#                       one GPU type; full fine-tuning needs >= 48 GB). `qgpus` lists SCC types.
+#   GPU_TYPE            optional: pins every GPU job to one type. Default: unpinned, any Ampere+
+#                       GPU with >= 40 GB (48 GB for the full-FT arms, set per arm below). GPU-hours
+#                       are not a figure axis (team, 2026-12-03), so any card that fits is fine.
+#                       `qgpus` lists SCC types.
 #   METRIC              selection metric (default ruler; combined | ppl | passkey | ruler)
 #   RULER_BATCH_TOKENS  batched RULER decoding budget (default 0 = batch size 1). The bf16 check
 #                       of 2026-12-02 (handoff.md section 2) found equal scores but no speedup
@@ -56,8 +58,8 @@ ARMS=(
   "${PREFIX}_lora_qk_pos|configs/rq4/lora_temp_head_yarn.yaml|--sweep lora.lr=1e-4,3e-4"
   "${PREFIX}_lora_all_yarn|configs/rq4/lora_all_yarn_tuned.yaml|--sweep lora.lr=1e-4,3e-4"
   "${PREFIX}_lora_all_pos|configs/rq4/lora_all_temp_head_yarn.yaml|--sweep lora.lr=1e-4,3e-4"
-  "${PREFIX}_fft_yarn|configs/rq4/fft_yarn_tuned.yaml|--sweep train.lr=1e-5,3e-5 --train-hours 10"
-  "${PREFIX}_fft_pos|configs/rq4/fft_temp_head_yarn.yaml|--sweep train.lr_backbone=1e-5,3e-5 --train-hours 10"
+  "${PREFIX}_fft_yarn|configs/rq4/fft_yarn_tuned.yaml|--sweep train.lr=1e-5,3e-5 --train-hours 10 --gpu-memory 48G"
+  "${PREFIX}_fft_pos|configs/rq4/fft_temp_head_yarn.yaml|--sweep train.lr_backbone=1e-5,3e-5 --train-hours 10 --gpu-memory 48G"
 )
 # Training-free baselines: same validation and test protocol, no training.
 BASELINES=(
@@ -78,11 +80,8 @@ COMMON=(
 # In-training validation: passkey at 16k only, 100 prompts (20 per depth). Trained arms only.
 TRAIN_VAL=(--sweep "val.passkey_lengths=[16384]" --sweep val.passkey_n_per_cell=20)
 
-if [[ -z "${GPU_TYPE:-}" ]]; then
-  echo "Set GPU_TYPE (one type for every job; >= 48 GB for full fine-tuning), e.g. GPU_TYPE=L40S" >&2
-  exit 1
-fi
-COMMON+=(--gpu-type "$GPU_TYPE")
+# Unpinned by default; GPU_TYPE pins every job (a full-FT arm still needs a >= 48 GB type).
+[[ -n "${GPU_TYPE:-}" ]] && COMMON+=(--gpu-type "$GPU_TYPE")
 
 # ---------------------------------------------------------------------------------------------
 selected() {  # is this arm in ONLY (or is ONLY empty)?

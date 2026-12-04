@@ -74,8 +74,11 @@ RESULTS_ROOT = Path("results/sweeps")
 STAGE_SCRIPT = Path("scripts/scc/sweep_stage.qsub")
 PREPARE_SCRIPT = Path("scripts/scc/ruler_prepare.qsub")
 
-# Same request as scripts/scc/train.qsub: Ampere+ (bf16), >= 40 GB. h_rt is added per stage.
-GPU_RESOURCES = ("-l", "gpus=1", "-l", "gpu_c=8.0", "-l", "gpu_memory=40G", "-pe", "omp", "8")
+# Same request as scripts/scc/train.qsub: any Ampere+ GPU (bf16) with >= 40 GB, type not pinned
+# (GPU-hours are not a figure axis; any card that fits is fine). `--gpu-memory` raises the floor
+# (full fine-tuning: 48G), `--gpu-type` pins a type. h_rt is added per stage.
+GPU_RESOURCES = ("-l", "gpus=1", "-l", "gpu_c=8.0", "-pe", "omp", "8")
+DEFAULT_GPU_MEMORY = "40G"
 CPU_RESOURCES = ("-pe", "omp", "1")
 # Environment forwarded to jobs (SGE does not forward the submitting shell's environment).
 FORWARD_ENV = ("POSEXT_ROOT", "POSEXT_STUDENT_ROOT", "POSEXT_SHARED_ROOT", "POSEXT_DATA_CACHE", "POSEXT_RULER_ROOT")
@@ -379,13 +382,22 @@ def _job_name(sweep: str, stage: str) -> str:
     return f"sw-{stage}-{_slug(sweep)}"[:60]
 
 
+def gpu_resources(args: argparse.Namespace) -> list[str]:
+    """qsub resource flags for a GPU job: Ampere+, a memory floor, and the type only if pinned."""
+    memory = getattr(args, "gpu_memory", None) or DEFAULT_GPU_MEMORY
+    gpu = [*GPU_RESOURCES, "-l", f"gpu_memory={memory}"]
+    if getattr(args, "gpu_type", None):
+        gpu += ["-l", f"gpu_type={args.gpu_type}"]
+    return gpu
+
+
 def qsub_commands(
     plan: dict[str, Any], args: argparse.Namespace, *, prepare_ruler: bool, prepare_ruler_val: bool = False
 ) -> dict[str, list[str]]:
     """The qsub argv per stage, in submission order. `{train}` etc. are filled with job ids."""
     sweep, sweep_dir = plan["name"], plan["sweep_dir"]
     log_dir = f"{sweep_dir}/logs/"
-    gpu = list(GPU_RESOURCES) + (["-l", f"gpu_type={args.gpu_type}"] if args.gpu_type else [])
+    gpu = gpu_resources(args)
 
     def base(stage: str, hours: float, resources: Sequence[str], hold: Sequence[str] = ()) -> list[str]:
         cmd = ["qsub", "-terse", "-cwd", "-j", "y", "-o", log_dir, "-N", _job_name(sweep, stage),
@@ -709,7 +721,7 @@ def _best(sweep_dir: Path) -> dict[str, Any]:
 def test_paths(plan: dict[str, Any], variant: str) -> dict[str, Path]:
     """Where the test results of a variant are written."""
     root = Path(plan["results_dir"])
-    return {k: root / f"test_{k}_{variant}.json" for k in ("ppl", "passkey", "ruler")}
+    return {k: root / f"test_{k}_{variant}.json" for k in ("ppl", "passkey", "ruler", "ruler_depth")}
 
 
 def stage_test(sweep_dir: Path, *, run: Callable[[list[str]], None] = _run) -> None:
@@ -757,7 +769,7 @@ def retest(args: argparse.Namespace, *, qsub: Callable[[list[str]], str] = run_q
     if not STAGE_SCRIPT.is_file():
         raise SystemExit("run from the repo root (scripts/scc/pipeline.sh does this)")
     n, prompt = args.passkey_n_per_cell, args.passkey_prompt
-    gpu = list(GPU_RESOURCES) + (["-l", f"gpu_type={args.gpu_type}"] if args.gpu_type else [])
+    gpu = gpu_resources(args)
     submitted: dict[str, str] = {}
     for sweep_dir in args.sweep_dirs:
         plan = load_plan(sweep_dir)
@@ -852,7 +864,34 @@ def stage_ruler_merge(sweep_dir: Path) -> dict[str, Any]:
         logger.warning("RULER incomplete for %s (a length job failed or hit wall time?): %s", best["name"], out)
     else:
         logger.info("RULER avg %.2f %s -> %s", results["avg"], results["avg_by_length"], out)
+    write_ruler_depth(sweep_dir)
     return results
+
+
+def write_ruler_depth(sweep_dir: Path, *, tokenizer: Any | None = None) -> dict[str, Any] | None:
+    """Depth analysis (posext.eval.ruler_depth) of the selected variant's RULER test predictions.
+
+    Called by `ruler_merge`; also usable on finished sweeps (`pipeline ruler_depth <dirs>`).
+    Never fails the merge: a missing data file or prediction dir is logged and skipped.
+    """
+    from posext.eval import ruler_depth
+
+    plan, best = load_plan(sweep_dir), _best(sweep_dir)
+    pred_dir = _ruler_pred_dir(sweep_dir, best["name"])
+    tasks = [t for t in ruler_tasks(plan) if t in ruler_depth.SINGLE_ANSWER_TASKS]
+    if not tasks or not pred_dir.is_dir():
+        logger.info("No RULER depth analysis for %s (no single-answer tasks or predictions)", best["name"])
+        return None
+    try:
+        res = ruler_depth.analyze_predictions(pred_dir, tasks=tasks, lengths=ruler_lengths(plan), tokenizer=tokenizer)
+    except (FileNotFoundError, RuntimeError, OSError) as e:
+        logger.warning("RULER depth analysis skipped for %s: %s", best["name"], e)
+        return None
+    res["tag"] = best["name"]
+    out = test_paths(plan, best["name"])["ruler_depth"]
+    _write_json(out, res)
+    logger.info("RULER depth -> %s", out)
+    return res
 
 
 def status(sweep_dir: Path) -> str:
@@ -888,7 +927,9 @@ def status(sweep_dir: Path) -> str:
         for key, path in paths.items():
             res = _read_json(path)
             try:
-                if res is None and key == "ruler" and not plan["eval"].get("ruler", True):
+                if res is None and key == "ruler_depth":
+                    summary = "pending (written by ruler_merge; backfill: pipeline ruler_depth <sweep>)"
+                elif res is None and key == "ruler" and not plan["eval"].get("ruler", True):
                     summary = "not run (--no-ruler)"
                 elif res is None and key == "ruler":
                     lens = [p.stem.removeprefix("result_") for p in sorted(_ruler_pred_dir(sweep_dir, best).glob("result_*.json"))]
@@ -899,6 +940,11 @@ def status(sweep_dir: Path) -> str:
                     summary = "  ".join(f"PPL@{k}={s['ppl']:.3f}" for k, s in res["lengths"].items())
                 elif key == "passkey":
                     summary = f"acc={res['accuracy']:.3f}  by length {res['by_length']}"
+                elif key == "ruler_depth" and res is not None:
+                    summary = "  ".join(
+                        f"@{L}: by depth {[None if a is None else round(a) for a in h['acc_by_depth']]}"
+                        f" copy={h['distractor_copy_pct']}% last-bin={h['copy_last_bin_pct']}%"
+                        for L, h in res["headline"].items())
                 else:
                     summary = f"avg={res['avg']}  by length {res['avg_by_length']}  complete={res['complete']}"
             except (KeyError, TypeError, ValueError):
@@ -959,7 +1005,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     sp.add_argument("--ruler-lengths", default=None, help="default: 4096,8192,16384")
     sp.add_argument("--ruler-max-samples", type=int, default=None,
                     help="first N test samples per task and length (smoke runs only, not for results)")
-    sp.add_argument("--gpu-type", default=None, help="pin all GPU jobs to one type, e.g. A100 or L40S")
+    sp.add_argument("--gpu-type", default=None,
+                    help="pin all GPU jobs to one type, e.g. A100 or L40S (default: any type that fits)")
+    sp.add_argument("--gpu-memory", default=DEFAULT_GPU_MEMORY,
+                    help="minimum GPU memory per job (default 40G; full fine-tuning needs 48G)")
     sp.add_argument("--max-concurrent", type=int, default=None, help="max training tasks running at once")
     sp.add_argument("--train-hours", type=float, default=None,
                     help="wall time per variant (train + val); default 6, or 1 if nothing is trained")
@@ -984,6 +1033,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="v2 = standard prompt (default); v1 = original prompt")
     sp.add_argument("--hours", type=float, default=2.0, help="wall time per job")
     sp.add_argument("--gpu-type", default=None)
+    sp.add_argument("--gpu-memory", default=DEFAULT_GPU_MEMORY)
     sp.add_argument("--dry-run", action="store_true")
     sp = sub.add_parser("retest_stage", help="(job) test passkey with more prompts for one sweep")
     sp.add_argument("sweep_dir", type=Path)
@@ -996,6 +1046,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     sp = sub.add_parser("ruler", help="(job) RULER test at one length")
     sp.add_argument("sweep_dir", type=Path)
     sp.add_argument("--index", type=int, required=True, help="1-based RULER cell index ($SGE_TASK_ID)")
+    sp = sub.add_parser("ruler_depth", help="(re)write test_ruler_depth_<variant>.json for finished sweeps")
+    sp.add_argument("sweep_dirs", nargs="+", type=Path)
     for name in ("select", "test", "ruler_merge", "status"):
         sp = sub.add_parser(name)
         sp.add_argument("sweep_dir", type=Path)
@@ -1022,6 +1074,14 @@ def main(argv: list[str] | None = None) -> None:
         stage_ruler(args.sweep_dir, args.index)
     elif args.cmd == "ruler_merge":
         stage_ruler_merge(args.sweep_dir)
+    elif args.cmd == "ruler_depth":
+        tok = None
+        for d in args.sweep_dirs:
+            res = write_ruler_depth(d, tokenizer=tok)
+            if res is not None and res["depth_unit"] == "tokens" and tok is None:
+                from transformers import AutoTokenizer
+
+                tok = AutoTokenizer.from_pretrained(res["tokenizer"])  # reuse for the next sweeps
     else:
         print(status(args.sweep_dir))
 
