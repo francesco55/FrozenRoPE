@@ -86,3 +86,35 @@ def test_plot_writes_png(tmp_path: Path) -> None:
     rows = [{"sweep": "a", "trainable_parameters": 0, "gpu_hours": 0.0, "ruler@16384": 10.0, "missing": []},
             {"sweep": "b", "trainable_parameters": 10**6, "gpu_hours": 2.0, "ruler@16384": 40.0, "missing": []}]
     assert to.plot(rows, "ruler@16384", tmp_path).is_file()
+    assert to.plot(rows, "ruler@16384", tmp_path, gpu_hours=True).is_file()
+
+
+def test_ruler_task_subsets(tmp_path: Path) -> None:
+    rows = [{"sweep": "a", "missing": [], "ruler:niah_single_1@4096": 100.0, "ruler:niah_single_1@16384": 60.0,
+             "ruler:niah_multikey_2@4096": 50.0, "ruler:niah_multikey_2@16384": 0.0},
+            {"sweep": "b", "missing": [], "ruler:niah_single_1@4096": 90.0}]  # incomplete
+    assert to.ruler_subset(rows, None, None) == "ruler@all"
+    assert rows[0]["ruler@all"] == 52.5 and rows[1]["ruler@all"] is None
+    name = to.ruler_subset(rows, ["niah_single_*"], ["16384"])
+    assert name == "ruler[niah_single_1]@16384" and rows[0][name] == 60.0
+    assert to.ruler_subset(rows, None, ["4096"]) == "ruler@4096"  # all tasks: same name as RULER's own column
+    with pytest.raises(SystemExit):
+        to.ruler_subset(rows, ["vt"], None)
+
+
+def test_cli_task_flags(tmp_path: Path) -> None:
+    sweep = _sweep(tmp_path, "xp_t", {"v": _summary(16_896, 0.3)}, "v", ruler16=40.0)
+    results = tmp_path / "results" / "sweeps" / "xp_t" / "test_ruler_v.json"
+    data = json.loads(results.read_text())
+    data["scores"] = {"16384": {"niah_single_1": 80.0, "niah_multikey_3": 0.0}}
+    results.write_text(json.dumps(data))
+    out = tmp_path / "plots"
+    to.main([str(sweep), "--tasks", "niah_single_1,niah_multikey_3", "--lengths", "16384", "--out", str(out)])
+    assert "| 40.00 |" in (out / "tradeoff.md").read_text()
+    row = json.loads((out / "tradeoff.json").read_text())[0]
+    assert row["ruler:niah_single_1@16384"] == 80.0 and row["ruler@16384"] == 40.0
+
+
+def test_frontier() -> None:
+    assert to.frontier([(0, 24.0), (0, 0.0), (1e4, 43.0), (1e6, 60.0), (1e6, 57.0), (6e6, 63.0), (1e9, 58.0)]) == (
+        [0, 1e4, 1e6, 6e6], [24.0, 43.0, 60.0, 63.0])
