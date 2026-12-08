@@ -1,0 +1,82 @@
+POSTER TEXT FOR CANVA (paste one block per text box)
+Source: Documentation/Poster.md ("poster copy" sections). Plain text: Canva drops markdown.
+In each bullet, bold the label before the colon. Lines marked [KEY] get emphasis (bigger/colored); delete the tag.
+Tables are tab-separated: paste into a Google Sheet, copy the cells, paste into a Canva table.
+
+==================== PANEL: WHY DOES IT MATTER? ====================
+
+• Fixed length: trained on 4k; breaks beyond (RULER: 73 → 0 at 16k)
+• YaRN: training-free, but hurts short context (RULER@4k: 73 → 46)
+• Fine-tuning is costly: 7B, 4× context = 16 h on 8× A100 (LongLoRA)
+• Forgetting: updating weights risks losing what the model knows
+
+[KEY] What is the most parameter-efficient way to extend a model's context?
+
+==================== PANEL: WHY IS IT HARD? ====================
+
+• [KEY] Unseen angles: beyond 4k, slow RoPE bands rotate to angles the model never saw.
+• Fixed rules: PI blurs nearby positions; YaRN uses one rule for every head
+• [KEY] Diluted attention: 4× more tokens dilute attention on the one that matters.
+  Frequencies alone: RULER@16k ≈ 1. Add temperature: 53.
+
+==================== PANEL: WHAT ARE THE METHODS? ====================
+
+TABLE (tab-separated):
+Method	What it does	Params
+YaRN	slows the slow bands by a hand-set formula; same for every head	0
+AdaRoPE	learns band speeds and temperatures separately for each head	16.9K
+LoRA Q/K	adapts query/key weights (+ YaRN)	1.05M
+LoRA	adapts every layer (+ YaRN)	6.03M
+Full FT	retrains all weights (+ YaRN)	1.48B
+
+• Band speed: re-tunes each head's rotation for 16k
+• Temperature: sharpens attention as context grows
+
+[KEY] AdaRoPE starts at tuned YaRN and learns 16.9K numbers; every model weight stays frozen.
+
+==================== PANEL: HOW DO WE EVALUATE? ====================
+
+• Train: 500 × 16k PG-19 sequences, next-word loss
+• Validate: RULER @16k → pick learning rate
+• Test: RULER (8 needle tasks), passkey, perplexity
+• Regression: same metrics at 4k vs base model
+
+[KEY] Same data, same selection for every method; only the trainable parameters change.
+
+==================== PANEL (LAYER 2): RULER EXAMPLES ====================
+
+--- Intro text ---
+• RULER-NIAH: hide "magic numbers" in 16k tokens of essays, then ask for one.
+• Multikey: look-alike needles with different keys compete with the one asked for.
+[KEY] Exact match only: one wrong digit = wrong.
+
+--- Example 1 (prompt box; monospace font) ---
+A special magic number is hidden within the following text. Make sure to memorize it. I will quiz you about the number afterwards.
+[… essays …]
+48%   dashing-refusal: 5688532        ← asked for
+51%   malicious-vector: 3063211
+79%   noiseless-dynasty: 4537478
+100%  hilarious-stot: 2505169         ← right before the question
+What is the special magic number for dashing-refusal?
+
+--- Example 1 answers ---
+YaRN	2505169	✗ copies the needle right before the question
+AdaRoPE	5688532	✓
+
+--- Example 2 (prompt box; monospace font) ---
+[instruction]
+0%    spurious-ethyl: 4794852         ← very start
+18%   boring-grip: 3226333            ← asked for
+51%   real-lamb: 8466983
+65%   faithful-whip: 8999489
+What is the special magic number for boring-grip?
+
+--- Example 2 answers ---
+YaRN	3226333	✓
+AdaRoPE	4794852	✗ copies the needle at the very start
+
+==================== PANEL: NEXT STEPS ====================
+
+• PoSE: train on cheap 4k text whose positions are relabeled to span 16k.
+• DaRoPE: slow-band positions from token content stay in trained range; ~525K parameters, between AdaRoPE and LoRA.
+• Attention analysis: see where heads attend at 16k to explain retrieval hits and misses.
