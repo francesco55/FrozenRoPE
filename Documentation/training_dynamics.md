@@ -3,7 +3,7 @@
 Data: every training run in the shared SCC checkout,
 `/projectnb/cs599b1/projects/FrozenRoPE/FrozenRoPE/outputs/sweeps/`. That covers the RQ1 learned
 sweeps (`temp_*`), the RQ2 PoSE sweeps (`pose_pos_temp_*`, `length_source: positions`) and the
-experiment-plan arms (`xp_*`). Script: `scripts/analysis/training_dynamics.py` (usage in its docstring).
+experiment-plan arms (`xp_*`) and their tuned-init reruns (`xpt3_*`). Script: `scripts/analysis/training_dynamics.py` (usage in its docstring).
 
 ## Verdict
 
@@ -125,6 +125,45 @@ The yarn-tuned LoRA and FFT arms, with no learned positional parameters, rise st
 A faster backbone or adapter LR (3e-4 / 3e-5) seems to cover for the noise. For the `_pos` arms,
 the final checkpoint's passkey therefore depends partly on which step training happened to end on.
 
+## Tuned-init reruns (`xpt3_*`, 2026-12-04)
+
+The four `_pos` arms again, with two changes. The positional parameters now start from **tuned**
+YaRN (factor 4, beta_fast 64, beta_slow 2, attention 1.2, i.e. `xp_base_yarn_tuned` at step 0)
+instead of YaRN defaults, and the positional lr is lower (pos_only sweeps 1e-3 / 3e-3; the LoRA
+and FFT arms use 3e-3). Everything else is as in `xp_*`. The two changes were made together, so
+their effects cannot be separated.
+
+| Arm / run | Slope / 100 | Val NLL@16k | Val passkey@16k | Selected |
+|---|---|---|---|---|
+| pos_only lr1e-3 | −0.005 | 2.742 2.713 2.702 2.695 2.691 | 0.79 0.80 0.00 0.11 0.01 | |
+| pos_only lr3e-3 | −0.000 | 2.702 2.689 2.685 2.682 2.681 | 0.80 0.01 0.28 0.20 0.05 | ✓ |
+| lora_qk_pos lr1e-4 | −0.003 | 2.681 2.667 2.661 2.659 2.658 | 0.99 0.79 1.00 0.91 0.79 | |
+| lora_qk_pos lr3e-4 | −0.003 | 2.671 2.660 2.657 2.656 2.656 | 1.00 1.00 1.00 1.00 0.99 | ✓ |
+| lora_all_pos lr1e-4 | −0.024 | 2.672 2.665 2.663 2.660 2.660 | 1.00 1.00 1.00 1.00 1.00 | ✓ |
+| lora_all_pos lr3e-4 | −0.024 | 2.669 2.663 2.663 2.658 2.659 | 1.00 1.00 1.00 1.00 1.00 | |
+| fft_pos backbone lr1e-5 | −0.000 | 2.678 2.666 2.663 2.660 2.658 | 0.05 0.79 0.70 0.78 1.00 | |
+| fft_pos backbone lr3e-5 | +0.001 | 2.666 2.658 2.655 2.653 2.650 | 0.82 1.00 1.00 1.00 1.00 | ✓ |
+
+Final grad norms are 1.0–1.6 in every run (first log lines: 8–20, against 11–125 in `xp_*_pos`).
+
+- **No run overfits.** Val NLL falls or stays flat everywhere. With one epoch and no repeated
+  books, the train-loss slope is measured on unseen data.
+- **The passkey oscillations are gone** in the selected LoRA/FFT runs: about 1.00 from step 200 on,
+  against e.g. 0.96 / 0.99 / 0.36 / 0.99 / 0.99 for lora_qk_pos and 1.00 / 0.80 / 0.99 / 0.75 / 0.98
+  for lora_all_pos in `xp_*`. Of the lr sweeps, only the lower LoRA lr (qk 1e-4) still swings.
+- **Converged:** lora_qk_pos lr3e-4 (last 100 steps: −0.0001 NLL). **Nearly converged:** pos_only lr3e-3.
+- **Slightly undertrained:** lora_all_pos (train loss on fresh books still −0.024 per 100 steps, the
+  same as in `xp_*`; val NLL flat on 8 sequences) and fft_pos lr3e-5 (val NLL still −0.003 per 100 steps).
+- **pos_only loses 16k passkey while NLL improves.** It starts at tuned YaRN's passkey (0.79–0.80
+  at step 100) and drops to about 0 by step 200 (lr 3e-3) or 300 (lr 1e-3). A lower lr only delays
+  it. Test RULER@16k is nevertheless far above tuned YaRN (57.4 vs 23.9), so the next-token
+  objective pulls the positional parameters away from what this one prompt format needs. That is an
+  objective mismatch, not overfitting. 90% of its 16k passkey failures repeat the filler text.
+
+Test results (RULER avg / @16k): pos_only 66.2 / 57.4 (xp: 58.5 / 43.1), lora_qk_pos 69.6 / 60.6
+(xp: 67.1 / 57.3), lora_all_pos 71.0 / 62.4 (xp: 67.9 / 59.8), fft_pos 69.9 / 61.3 (xp: 66.0 / 58.5).
+Each is now level with or above its `_yarn` twin (lora_qk 67.9 / 60.2, lora_all 70.6 / 63.2, fft 65.0 / 58.4).
+
 ## Suggested follow-ups (not run)
 
 None of these depend on existing runs for cost comparisons, so they can be queued **without pinning
@@ -132,8 +171,9 @@ a GPU type** (default request: any Ampere+ GPU with >= 40 GB; `--gpu-memory 48G`
 
 1. **init0 RQ1/RQ2:** rerun the head and layer arms with more steps (e.g. 1500 at 16k) or report
    them as not converged. For a fair init0 vs inityarn comparison, the two need comparable convergence.
-2. **Positional LR:** try lr 3e-3 and/or a cosine decay for the positional parameters in pos_only and the
-   `_pos` LoRA/FFT arms. The goal is to remove the passkey oscillations, not to train longer.
+2. **Positional LR:** done in `xpt3_*` (above), together with the tuned-YaRN start. A cosine decay is
+   still untried. For pos_only, picking the step-100 or step-200 snapshot keeps tuned YaRN's passkey
+   with most of the NLL gain.
 3. **LoRA-all / FFT-yarn:** optional 1000-step runs to measure the remaining NLL and RULER gain.
 4. Selecting the last checkpoint is risky when passkey jumps around. The pipeline already writes `snapshots/step_<k>/`; selecting
    the best step on val passkey or RULER would be the cheap alternative to retraining.
