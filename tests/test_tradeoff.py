@@ -87,6 +87,25 @@ def test_plot_writes_png(tmp_path: Path) -> None:
             {"sweep": "b", "trainable_parameters": 10**6, "gpu_hours": 2.0, "ruler@16384": 40.0, "missing": []}]
     assert to.plot(rows, "ruler@16384", tmp_path).is_file()
     assert to.plot(rows, "ruler@16384", tmp_path, gpu_hours=True).is_file()
+    for xticks in to.XTICKS:
+        path = to.plot(rows, "ruler@16384", tmp_path, xticks=xticks, label_params=True, filename=f"{xticks}.png")
+        assert path == tmp_path / f"{xticks}.png" and path.is_file()
+    assert to.plot(rows, "ruler@16384", tmp_path, labels={"b": "LoRA"}, filename="named.png").is_file()
+    assert to.plot(rows, "ruler@16384", tmp_path, title="T", ylabel="Y", filename="titled.png").is_file()
+    assert to.plot(rows, "ruler@16384", tmp_path, label_params=True, label_pct=False, filename="nopct.png").is_file()
+    assert to.parse_args(["x", "--label-params", "--no-label-pct"]).label_pct is False
+    with pytest.raises(ValueError, match="xticks"):
+        to.plot(rows, "ruler@16384", tmp_path, xticks="linear")
+
+
+def test_human_count_and_pct() -> None:
+    assert [to.human_count(n) for n in (0, 64, 16_896, 1_048_576, 6_029_312, to.OLMO2_1B_PARAMS)] == \
+        ["0", "64", "16.9K", "1.05M", "6.03M", "1.48B"]
+    assert [to.human_pct(n / to.OLMO2_1B_PARAMS) for n in (0, 16_896, 1_048_576, to.OLMO2_1B_PARAMS)] == \
+        ["0%", "0.0011%", "0.071%", "100%"]
+    args = to.parse_args(["x", "--xticks", "values_pct", "--label-params", "--plot-name", "p.png"])
+    assert (args.xticks, args.label_params, args.plot_name, args.total_params) == \
+        ("values_pct", True, "p.png", to.OLMO2_1B_PARAMS)
 
 
 def test_ruler_task_subsets(tmp_path: Path) -> None:
@@ -118,3 +137,22 @@ def test_cli_task_flags(tmp_path: Path) -> None:
 def test_frontier() -> None:
     assert to.frontier([(0, 24.0), (0, 0.0), (1e4, 43.0), (1e6, 60.0), (1e6, 57.0), (6e6, 63.0), (1e9, 58.0)]) == (
         [0, 1e4, 1e6, 6e6], [24.0, 43.0, 60.0, 63.0])
+
+
+def test_parse_labels() -> None:
+    assert to.parse_labels(["xp_fft_yarn=Full Fine Tuning", "a=b=c"]) == {"xp_fft_yarn": "Full Fine Tuning", "a": "b=c"}
+    assert to.parse_args(["x", "--label", "a=A", "--label", "b=B"]).label == ["a=A", "b=B"]
+    for bad in ("no_equals", "=name", "sweep="):
+        with pytest.raises(SystemExit, match="SWEEP=NAME"):
+            to.parse_labels([bad])
+
+
+def test_segment_hits_box() -> None:
+    from types import SimpleNamespace
+
+    box = SimpleNamespace(x0=0.0, y0=0.0, x1=10.0, y1=10.0)
+    assert to._segment_hits_box((-5, 5), (15, 5), box)  # crosses
+    assert to._segment_hits_box((2, 2), (3, 3), box)  # inside
+    assert not to._segment_hits_box((-5, -5), (-1, 20), box)  # passes left of it
+    assert not to._segment_hits_box((11, 0), (20, 10), box)
+    assert to._segment_hits_box((-5, 0), (5, 20), box)  # diagonal through a corner region

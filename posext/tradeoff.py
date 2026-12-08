@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import itertools
 import json
 import math
 from collections import Counter
@@ -39,6 +40,25 @@ from typing import Any
 PALETTE = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#4a3aa7", "#e34948",
            "#8c564b", "#17a2b8", "#7f7f7f", "#b5bd00"]
 INK, MUTED, GRID = "#1a1a19", "#6b6a63", "#e6e5df"
+OLMO2_1B_PARAMS = 1_484_916_736  # every parameter of allenai/OLMo-2-0425-1B (= the full fine-tuning count)
+XTICKS = ("decades", "values", "values_pct")
+
+
+def human_count(n: float) -> str:
+    """16896 -> '16.9K', 1048576 -> '1.05M', 1484916736 -> '1.48B' (3 significant digits)."""
+    if n == 0:
+        return "0"
+    for div, suffix in ((1e9, "B"), (1e6, "M"), (1e3, "K")):
+        if abs(n) >= div:
+            return f"{n / div:.3g}{suffix}"
+    return f"{n:g}"
+
+
+def human_pct(frac: float) -> str:
+    """Share of the model as a percentage with 2 significant digits: 0.0011%, 0.071%, 100%."""
+    if frac == 0:
+        return "0%"
+    return f"{frac * 100:.2g}%" if frac < 0.995 else "100%"
 
 
 def _read_json(path: Path) -> Any:
@@ -172,8 +192,23 @@ def markdown(rows: list[dict[str, Any]], metric: str, gpu: str | None) -> str:
     return "\n".join(lines) + "\n"
 
 
-def plot(rows: list[dict[str, Any]], metric: str, out: Path, gpu_hours: bool = False) -> Path:
-    """Metric vs trainable parameters (symlog); with `gpu_hours`, a second panel vs GPU-hours."""
+def plot(rows: list[dict[str, Any]], metric: str, out: Path, gpu_hours: bool = False, xticks: str = "decades",
+         label_params: bool = False, total_params: int = OLMO2_1B_PARAMS, filename: str = "tradeoff.png",
+         label_pct: bool = True,
+         labels: dict[str, str] | None = None, title: str | None = None, ylabel: str | None = None,
+         frontier_label: str = "Pareto frontier") -> Path:
+    """Metric vs trainable parameters (symlog); with `gpu_hours`, a second panel vs GPU-hours.
+
+    `xticks` (parameter axis): `decades` (powers of ten), `values` (one tick per plotted count, e.g.
+    16.9K / 1.05M / 1.48B, decades kept as faint gridlines) or `values_pct` (as `values`, plus a top
+    axis with each count as a share of `total_params`). `label_params` appends the count and (unless
+    `label_pct` is false) the share to
+    each point's name. `labels` maps sweep names to the names drawn (unlisted sweeps keep theirs).
+    `title` / `ylabel` replace the defaults; with a custom title the diamond key moves to the legend.
+    The dashed line joins the models with the best metric among all with at most as many trainable
+    parameters (Pareto frontier); labels are placed off it, off the points and off each other."""
+    if xticks not in XTICKS:
+        raise ValueError(f"xticks must be one of {XTICKS}, got {xticks!r}")
     try:
         import matplotlib
 
@@ -190,26 +225,35 @@ def plot(rows: list[dict[str, Any]], metric: str, out: Path, gpu_hours: bool = F
                              squeeze=False)
     for ax, (key, xlabel) in zip(axes[0], panels, strict=True):
         xy = [(r.get(key) or 0, r[metric], r) for r in pts]
+        line: tuple[list[float], list[float]] | None = None
         if key == "trainable_parameters":
             ax.set_xscale("symlog", linthresh=10)
-            fx, fy = frontier([(x, y) for x, y, _ in xy])
-            ax.plot(fx, fy, color=MUTED, linewidth=1.2, linestyle="--", zorder=2, label="best so far")
+            line = frontier([(x, y) for x, y, _ in xy])
+            ax.plot(*line, color=MUTED, linewidth=1.2, linestyle="--", zorder=2, label=frontier_label)
+            if title and any(not r.get("trainable_parameters") for r in pts):
+                ax.scatter([], [], s=30, marker="D", color=MUTED, edgecolors="white", label="training-free")
             ax.legend(loc="lower right", frameon=False, fontsize=8, labelcolor=MUTED)
         for x, y, r in xy:
             ax.scatter([x], [y], s=46, color=colors[r["sweep"]], zorder=3,
                        marker="D" if not r.get("trainable_parameters") else "o", edgecolors="white",
                        linewidths=0.8)
+        ax.margins(y=0.1)  # headroom for labels of the top points
         ax.set_xlabel(xlabel, color=MUTED)
-        ax.set_ylabel(f"test {metric}", color=MUTED)
+        ax.set_ylabel(ylabel or f"test {metric}", color=MUTED)
         ax.grid(True, color=GRID, linewidth=0.8)
         ax.set_axisbelow(True)
         for side in ("top", "right"):
             ax.spines[side].set_visible(False)
         ax.tick_params(colors=MUTED)
-        _label_points(ax, fig, xy)
-    title = "Retrieval vs training cost" if gpu_hours else "Retrieval vs trainable parameters"
-    fig.suptitle(f"{title} (diamonds: training-free)", color=INK, fontsize=11)
-    path = out / "tradeoff.png"
+        if key == "trainable_parameters" and xticks != "decades":
+            _value_ticks(ax, sorted({x for x, _, _ in xy}), total_params if xticks == "values_pct" else None)
+        _label_points(ax, fig, xy, total_params if label_params and key == "trainable_parameters" else None,
+                      labels or {}, line, label_pct)
+    if title is None:
+        title = "Retrieval vs training cost" if gpu_hours else "Retrieval vs trainable parameters"
+        title += " (diamonds: training-free)"
+    fig.suptitle(title, color=INK, fontsize=11)
+    path = out / filename
     fig.savefig(path, dpi=160)
     plt.close(fig)
     return path
@@ -226,25 +270,147 @@ def frontier(points: list[tuple[float, float]]) -> tuple[list[float], list[float
     return xs, ys
 
 
-def _label_points(ax: Any, fig: Any, xy: list[tuple[float, float, dict[str, Any]]]) -> None:
-    """Name each point; points at the same spot share one label, colliding labels are pushed down."""
+def _value_ticks(ax: Any, values: list[float], total: int | None) -> None:
+    """Major ticks at the plotted counts (human-readable); decades become unlabeled minor gridlines.
+
+    With `total`, a top axis repeats the ticks as a share of the model's parameters."""
+    from matplotlib.ticker import FixedLocator, NullFormatter
+
+    lo, hi = ax.get_xlim()
+    decades = [0.0] + [10.0**k for k in range(1, 12) if lo <= 10.0**k <= hi]
+    ax.xaxis.set_major_locator(FixedLocator(values))
+    ax.set_xticklabels([human_count(v) for v in values])
+    ax.xaxis.set_minor_locator(FixedLocator([d for d in decades if d not in values]))
+    ax.xaxis.set_minor_formatter(NullFormatter())
+    ax.grid(True, which="minor", axis="x", color=GRID, linewidth=0.5, linestyle=":")
+    ax.set_xlim(lo, hi)
+    _split_close_ticks(ax, values)
+    if total:  # a twin axis, not secondary_xaxis: the latter does not inherit the symlog scale
+        top = ax.twiny()
+        top.set_xscale("symlog", linthresh=10)
+        top.set_xlim(lo, hi)
+        shown = [v for v in values if v]  # 0 % is the training-free diamond, already labeled 0 below
+        top.xaxis.set_major_locator(FixedLocator(shown))
+        top.set_xticklabels([human_pct(v / total) for v in shown])
+        top.xaxis.set_minor_locator(FixedLocator([]))
+        top.set_xlabel(f"share of the model's {human_count(total)} parameters", color=MUTED)
+        top.tick_params(colors=MUTED)
+        for side in ("left", "right"):
+            top.spines[side].set_visible(False)
+        top.spines["top"].set_color(MUTED)
+        _split_close_ticks(top, shown)
+
+
+def _split_close_ticks(ax: Any, values: list[float], min_px: float = 70.0) -> None:
+    """Two ticks closer than `min_px`: right-align the left label, left-align the right one."""
+    px = [ax.transData.transform((v, 0))[0] for v in values]
+    labels = ax.get_xticklabels()
+    for i in range(len(values) - 1):
+        if px[i + 1] - px[i] < min_px:
+            labels[i].set_horizontalalignment("right")
+            labels[i + 1].set_horizontalalignment("left")
+
+
+# label positions tried in order: (dx, dy) in points from the marker, horizontal / vertical alignment
+_LABEL_SPOTS = [(7, 0, "left", "center"), (7, -6, "left", "top"), (7, 6, "left", "bottom"),
+                (-7, 0, "right", "center"), (-7, 6, "right", "bottom"), (-7, -6, "right", "top"),
+                (0, 9, "center", "bottom"), (0, -9, "center", "top"), (7, -16, "left", "top"), (-7, 16, "right", "bottom")]
+
+
+def _segment_hits_box(p: tuple[float, float], q: tuple[float, float], box: Any) -> bool:
+    """Whether the pixel segment p-q crosses the (padded) box: Liang-Barsky clipping."""
+    (x0, y0), (x1, y1) = p, q
+    t0, t1, dx, dy = 0.0, 1.0, x1 - x0, y1 - y0
+    for d, lo in ((-dx, x0 - box.x0), (dx, box.x1 - x0), (-dy, y0 - box.y0), (dy, box.y1 - y0)):
+        if d == 0:
+            if lo < 0:
+                return False
+            continue
+        t = lo / d
+        if d < 0:
+            t0 = max(t0, t)
+        else:
+            t1 = min(t1, t)
+        if t0 > t1:
+            return False
+    return True
+
+
+def _label_points(ax: Any, fig: Any, xy: list[tuple[float, float, dict[str, Any]]],
+                  total_params: int | None = None, labels: dict[str, str] | None = None,
+                  line: tuple[list[float], list[float]] | None = None, label_pct: bool = True) -> None:
+    """Name each point (points at the same spot share one label), at the first of `_LABEL_SPOTS` whose
+    text box stays inside the axes and clear of `line`, the markers and the labels placed so far.
+
+    With `total_params`, trained points also show their count and share, e.g. 'arm (16.9K, 0.0011%)',
+    or only the count without `label_pct`, e.g. 'arm (16.9K)'."""
+    from matplotlib.transforms import Bbox
+
     groups: dict[tuple[float, float], list[str]] = {}
     for x, y, r in xy:
-        groups.setdefault((x, y), []).append(r["sweep"])
+        name = (labels or {}).get(r["sweep"], r["sweep"])
+        if total_params and x:
+            share = f", {human_pct(x / total_params)}" if label_pct else ""
+            name = f"{name} ({human_count(x)}{share})"
+        groups.setdefault((x, y), []).append(name)
     fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
     to_px = ax.transData.transform
-    placed: list[tuple[float, float]] = []  # label anchors in pixels
-    step, width = 12.0, 150.0
-    for (x, y), names in sorted(groups.items(), key=lambda g: -g[0][1]):
-        px, py = to_px((x, y))
-        ty = py + 5
-        while any(abs(px - qx) < width and abs(ty - qy) < step for qx, qy in placed):
-            ty -= step
-        placed.append((px, ty))
-        moved = ty < py - 1
-        ax.annotate(" / ".join(sorted(names)), (x, y), xytext=(6, (ty - py) * 72 / fig.dpi),
-                    textcoords="offset points", fontsize=8, color=INK, va="center",
-                    arrowprops={"arrowstyle": "-", "color": GRID, "linewidth": 0.8} if moved else None)
+    segs = [] if line is None else [tuple(to_px(p)) for p in zip(*line, strict=True)]
+    segs = list(itertools.pairwise(segs))
+    r_px = 6 * fig.dpi / 72  # marker half-size
+    markers = {g: Bbox.from_extents(px - r_px, py - r_px, px + r_px, py + r_px) for g, (px, py) in
+               zip(groups, map(to_px, groups), strict=True)}
+    frame = ax.bbox  # stay inside the plot area (clear of the axes and a top axis)
+    # each label's box at each spot, and its clashes with things that do not move (line, markers, axes)
+    keys = sorted(groups, key=lambda g: -g[1])
+    anns, boxes, fixed = {}, {}, {}
+    for g in keys:
+        ann = ax.annotate(" / ".join(sorted(groups[g])), g, xytext=(0, 0), textcoords="offset points",
+                          fontsize=8, color=INK)
+        ann.set_in_layout(False)  # labels stay inside the axes; they must not shrink them
+        anns[g], boxes[g], fixed[g] = ann, [], []
+        others = [b for h, b in markers.items() if h != g]  # the offsets already clear its own marker
+        for dx, dy, ha, va in _LABEL_SPOTS:
+            ann.set_position((dx, dy))
+            ann.set_horizontalalignment(ha)
+            ann.set_verticalalignment(va)
+            box = ann.get_window_extent(renderer).padded(2)
+            boxes[g].append(box)
+            fixed[g].append(sum(_segment_hits_box(p, q, box) for p, q in segs) + sum(box.overlaps(b) for b in others)
+                            + (not (frame.x0 <= box.x0 and box.x1 <= frame.x1
+                                    and frame.y0 <= box.y0 and box.y1 <= frame.y1)))
+
+    def greedy(order: tuple[Any, ...]) -> tuple[tuple[int, int], dict[Any, int]]:
+        """Each label in turn takes its first spot with the fewest clashes; score = (clashes, spot ranks)."""
+        chosen: dict[Any, int] = {}
+        total = rank = 0
+        for g in order:
+            cost = [fixed[g][i] + sum(boxes[g][i].overlaps(boxes[h][j]) for h, j in chosen.items())
+                    for i in range(len(_LABEL_SPOTS))]
+            chosen[g] = min(range(len(cost)), key=lambda i: (cost[i], i))
+            total, rank = total + cost[chosen[g]], rank + chosen[g]
+        return (total, rank), chosen
+
+    # few labels: try every placement order (the first label placed can block a later one)
+    orders = itertools.permutations(keys) if len(keys) <= 6 else [tuple(keys)]
+    _, chosen = min((greedy(o) for o in orders), key=lambda r: r[0])
+    for g, i in chosen.items():
+        dx, dy, ha, va = _LABEL_SPOTS[i]
+        anns[g].set_position((dx, dy))
+        anns[g].set_horizontalalignment(ha)
+        anns[g].set_verticalalignment(va)
+
+
+def parse_labels(items: list[str]) -> dict[str, str]:
+    """['xp_fft_yarn=Full Fine Tuning', ...] -> {'xp_fft_yarn': 'Full Fine Tuning', ...}."""
+    out = {}
+    for item in items:
+        sweep, sep, name = item.partition("=")
+        if not sep or not sweep or not name:
+            raise SystemExit(f"--label expects SWEEP=NAME, got {item!r}")
+        out[sweep] = name
+    return out
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -261,11 +427,26 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--out", type=Path, default=None, help="default outputs/plots/<name>")
     p.add_argument("--plot", action="store_true", help="also write tradeoff.png (needs matplotlib)")
     p.add_argument("--gpu-hours", action="store_true", help="add a second panel: metric vs GPU-hours")
+    p.add_argument("--xticks", choices=XTICKS, default="decades",
+                   help="parameter-axis ticks: powers of ten, the plotted counts (16.9K, 1.05M, ...), "
+                        "or the counts plus a top axis with the share of the model")
+    p.add_argument("--label-params", action="store_true",
+                   help="append each point's parameter count and share of the model to its label")
+    p.add_argument("--no-label-pct", dest="label_pct", action="store_false",
+                   help="with --label-params, show the parameter count only (no share of the model)")
+    p.add_argument("--total-params", type=int, default=OLMO2_1B_PARAMS,
+                   help="model size for the shares (default OLMo-2-0425-1B)")
+    p.add_argument("--plot-name", default="tradeoff.png", help="file name of the plot inside --out")
+    p.add_argument("--title", default=None, help="figure title (default: 'Retrieval vs trainable parameters ...')")
+    p.add_argument("--ylabel", default=None, help="y-axis label (default: 'test <metric>')")
+    p.add_argument("--label", action="append", default=[], metavar="SWEEP=NAME",
+                   help="name drawn for a sweep in the plot (repeatable); tables keep the sweep names")
     return p.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
+    labels = parse_labels(args.label)
     rows = [sweep_row(d) for d in args.sweep_dirs if (Path(d) / "plan.json").is_file()]
     if not rows:
         raise SystemExit("no sweep directories with a plan.json given")
@@ -286,7 +467,10 @@ def main(argv: list[str] | None = None) -> None:
             w.writerow({**{k: r.get(k) for k in keys}, "missing": "; ".join(r["missing"])})
     print(table)
     if args.plot:
-        print(f"plot: {plot(rows, args.metric, out, gpu_hours=args.gpu_hours)}")
+        png = plot(rows, args.metric, out, gpu_hours=args.gpu_hours, xticks=args.xticks,
+                   label_params=args.label_params, total_params=args.total_params, filename=args.plot_name,
+                   labels=labels, title=args.title, ylabel=args.ylabel, label_pct=args.label_pct)
+        print(f"plot: {png}")
     print(f"written: {out}/tradeoff.{{md,csv,json}}")
 
 
