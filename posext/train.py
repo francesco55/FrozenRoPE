@@ -12,6 +12,7 @@ import json
 import logging
 import math
 import random
+import statistics
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -33,6 +34,8 @@ from posext.models import (
     log_parameter_counts,
     save_positional,
 )
+from posext.models.build import is_lora, is_positional, load_full
+from posext.rq4 import apply_lora
 
 logger = logging.getLogger("posext.train")
 
@@ -187,11 +190,24 @@ def _format_val(record: dict[str, Any]) -> str:
     return "  ".join(f"{k}={v:.4f}" for k, v in record.items() if k not in ("step", "seconds"))
 
 
-def _param_groups(model: torch.nn.Module) -> tuple[list[torch.nn.Parameter], list[torch.nn.Parameter]]:
-    """Split trainable params into frequency scales vs temperature (for per-group clipping)."""
-    freq, temp = [], []
+def _param_groups(
+    model: torch.nn.Module,
+) -> tuple[
+    list[torch.nn.Parameter],
+    list[torch.nn.Parameter],
+    list[torch.nn.Parameter],
+    list[torch.nn.Parameter],
+]:
+    """Split trainable params into freq / temperature / LoRA / backbone (per-group clip/LR)."""
+    freq, temp, lora, backbone = [], [], [], []
     for name, param in model.named_parameters():
         if not param.requires_grad:
+            continue
+        if is_lora(name):
+            lora.append(param)
+            continue
+        if not is_positional(name):
+            backbone.append(param)
             continue
         # Temperature tensors in positional.py: log_tau (constant), tau + gamma (adascale).
         leaf = name.rsplit(".", 1)[-1]
@@ -199,34 +215,66 @@ def _param_groups(model: torch.nn.Module) -> tuple[list[torch.nn.Parameter], lis
             temp.append(param)
         else:
             freq.append(param)
-    return freq, temp
+    return freq, temp, lora, backbone
 
 
 def build_optimizer(model: torch.nn.Module, cfg: ExperimentConfig) -> torch.optim.Optimizer:
-    """AdamW on positional params only, no weight decay by default."""
-    params = [p for p in model.parameters() if p.requires_grad]
-    if not params:
+    """AdamW on trainable params (positional ± LoRA ± backbone), no weight decay by default."""
+    freq, temp, lora, backbone = _param_groups(model)
+    positional = freq + temp
+    if not positional and not lora and not backbone:
         raise RuntimeError(
-            f"Mode {cfg.pos.get('mode')!r} has no trainable positional parameters; "
-            "baselines (none/pi/yarn) should be evaluated, not trained."
+            f"Mode {cfg.pos.get('mode')!r} has no trainable parameters; "
+            "baselines (none/pi/yarn) should be evaluated, not trained "
+            "(enable lora: / train.full_ft: for RQ4, or use a learned pos mode)."
         )
+    groups: list[dict[str, Any]] = []
+    if positional:
+        groups.append({"params": positional, "lr": cfg.train.lr})
+    if lora:
+        groups.append({"params": lora, "lr": cfg.lora.lr if cfg.lora.lr is not None else cfg.train.lr})
+    if backbone:
+        lr_bb = cfg.train.lr_backbone if cfg.train.lr_backbone is not None else cfg.train.lr
+        groups.append({"params": backbone, "lr": lr_bb})
     return torch.optim.AdamW(
-        params,
-        lr=cfg.train.lr,
+        groups,
         betas=cfg.train.betas,
         weight_decay=cfg.train.weight_decay,
     )
 
 
 def clip_gradients(model: torch.nn.Module, cfg: ExperimentConfig) -> float:
-    """Clip grads; optional separate norms for frequency vs temperature groups."""
-    freq, temp = _param_groups(model)
+    """Clip grads; optional separate norms for frequency / temperature / LoRA / backbone."""
+    freq, temp, lora, backbone = _param_groups(model)
     total_norm = 0.0
-    if cfg.train.clip_freq is not None and freq:
-        total_norm = max(total_norm, float(torch.nn.utils.clip_grad_norm_(freq, cfg.train.clip_freq)))
-    if cfg.train.clip_temp is not None and temp:
-        total_norm = max(total_norm, float(torch.nn.utils.clip_grad_norm_(temp, cfg.train.clip_temp)))
-    if cfg.train.clip_freq is None and cfg.train.clip_temp is None:
+    per_group = any(
+        x is not None
+        for x in (cfg.train.clip_freq, cfg.train.clip_temp, cfg.train.clip_lora, cfg.train.clip_backbone)
+    )
+    if per_group:
+        if cfg.train.clip_freq is not None and freq:
+            total_norm = max(total_norm, float(torch.nn.utils.clip_grad_norm_(freq, cfg.train.clip_freq)))
+        if cfg.train.clip_temp is not None and temp:
+            total_norm = max(total_norm, float(torch.nn.utils.clip_grad_norm_(temp, cfg.train.clip_temp)))
+        clip_lora = cfg.train.clip_lora if cfg.train.clip_lora is not None else cfg.lora.clip
+        if clip_lora is not None and lora:
+            total_norm = max(total_norm, float(torch.nn.utils.clip_grad_norm_(lora, clip_lora)))
+        if cfg.train.clip_backbone is not None and backbone:
+            total_norm = max(
+                total_norm, float(torch.nn.utils.clip_grad_norm_(backbone, cfg.train.clip_backbone))
+            )
+        leftover = []
+        if cfg.train.clip_freq is None:
+            leftover.extend(freq)
+        if cfg.train.clip_temp is None:
+            leftover.extend(temp)
+        if clip_lora is None:
+            leftover.extend(lora)
+        if cfg.train.clip_backbone is None:
+            leftover.extend(backbone)
+        if leftover and cfg.train.grad_clip is not None:
+            total_norm = max(total_norm, float(torch.nn.utils.clip_grad_norm_(leftover, cfg.train.grad_clip)))
+    else:
         params = [p for p in model.parameters() if p.requires_grad]
         total_norm = float(torch.nn.utils.clip_grad_norm_(params, cfg.train.grad_clip))
     return total_norm
@@ -258,16 +306,70 @@ def save_train_checkpoint(
     cfg: ExperimentConfig,
     counts: dict[str, Any],
     validation: dict[str, Any] | None = None,
+    train_seconds: float | None = None,
 ) -> None:
-    """Save positional weights + optimizer/step for resume (+ the latest validation round, if any)."""
-    extra: dict[str, Any] = {"experiment": cfg.to_dict(), "parameter_counts": counts, "step": step}
+    """Save positional weights + optimizer/step for resume (+ the latest validation round, if any).
+
+    `train_seconds` (optimizer-step time so far, all resumes) is kept so the cost survives a resume.
+    LoRA / full_ft flags in `extra` tell `save_positional` to also write adapters or full weights.
+    """
+    extra: dict[str, Any] = {
+        "experiment": cfg.to_dict(),
+        "parameter_counts": counts,
+        "step": step,
+        "lora": cfg.to_dict()["lora"],
+        "full_ft": cfg.train.full_ft,
+    }
     if validation is not None:
         extra["validation"] = validation
     save_positional(model, out_dir, extra=extra)
-    torch.save(
-        {"step": step, "optimizer": optimizer.state_dict(), "seed": cfg.train.seed},
-        out_dir / CHECKPOINT_NAME,
-    )
+    state: dict[str, Any] = {"step": step, "optimizer": optimizer.state_dict(), "seed": cfg.train.seed}
+    if train_seconds is not None:
+        state["train_seconds"] = train_seconds
+    torch.save(state, out_dir / CHECKPOINT_NAME)
+
+
+WARMUP_STEPS_UNTIMED = 5  # first steps of a process (allocator, kernel autotuning) left out of s/step
+
+
+def cost_summary(
+    cfg: ExperimentConfig,
+    counts: dict[str, Any],
+    *,
+    step_times: list[float],
+    train_seconds: float | None,
+    start_step: int,
+    gpu_name: str | None,
+) -> dict[str, Any]:
+    """Training cost, for the efficiency table and the scaling figure (Documentation/handoff.md).
+
+    - `train_seconds` / `gpu_hours`: optimizer-step time over every resume, validation rounds and
+      model loading excluded. Steps redone after a resume count once (work lost to a killed job
+      is not counted). None if the run resumed from a checkpoint written before this field existed.
+    - `steady_s_per_step`: median step time of this process after its first steps; compare across
+      runs only on the same `gpu_name` (step time differs ~1.5x across SCC GPU types).
+    - `tokens_seen`: training tokens over all steps (sequence length x batch x steps; under PoSE
+      the sequences are short and only positions reach the target length).
+    """
+    timed = step_times[WARMUP_STEPS_UNTIMED:] if len(step_times) > 2 * WARMUP_STEPS_UNTIMED else step_times
+    tokens_per_step = cfg.train.batch_size * cfg.data.seq_len
+    return {
+        "mode": cfg.pos.get("mode", "none"),
+        "trainable_parameters": counts.get("trainable"),
+        "regime": cfg.data.regime,
+        "seq_len": cfg.data.seq_len,
+        "target_len": cfg.data.target_len,
+        "batch_size": cfg.train.batch_size,
+        "steps": cfg.train.steps,
+        "tokens_per_step": tokens_per_step,
+        "tokens_seen": tokens_per_step * cfg.train.steps,
+        "train_seconds": None if train_seconds is None else round(train_seconds, 2),
+        "gpu_hours": None if train_seconds is None else round(train_seconds / 3600, 4),
+        "steady_s_per_step": round(statistics.median(timed), 4) if timed else None,
+        "steps_timed": len(timed),
+        "resumed_from_step": start_step,
+        "gpu_name": gpu_name,
+    }
 
 
 def maybe_init_wandb(cfg: ExperimentConfig, disabled: bool) -> Any:
@@ -312,20 +414,29 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
         attn_implementation=cfg.attn_implementation,
         device=device,
     )
-    freeze_backbone(model)
+    apply_lora(model, cfg.lora)
+    freeze_backbone(model, train_lora=cfg.lora.enabled, full_ft=cfg.train.full_ft)
     enable_gradient_checkpointing(model)
     model.train()
     counts = log_parameter_counts(model)
     optimizer = build_optimizer(model, cfg)
 
     start_step = 0
+    train_seconds: float | None = 0.0
     if resume and (out_dir / CHECKPOINT_NAME).exists():
         state = torch.load(out_dir / CHECKPOINT_NAME, map_location="cpu")
         from posext.models import load_positional
+        from posext.rq4 import load_lora_weights
 
         load_positional(model, out_dir)
+        if cfg.train.full_ft and (out_dir / "full.safetensors").is_file():
+            load_full(model, out_dir)
+        # Adapters were injected above; reload their tensors if a previous run saved them.
+        if cfg.lora.enabled and (out_dir / "lora.safetensors").is_file():
+            load_lora_weights(model, out_dir)
         optimizer.load_state_dict(state["optimizer"])
         start_step = int(state["step"])
+        train_seconds = state.get("train_seconds")  # None: checkpoint from before cost logging
         logger.info("Resumed from step %d", start_step)
 
     loader = build_loader(cfg)
@@ -344,8 +455,17 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
             f.write(json.dumps(record) + "\n")
         logger.info("val step %d/%d  %s  %.1fs", step, cfg.train.steps, _format_val(record), record["seconds"])
         if cfg.val.snapshots:
-            save_positional(model, out_dir / SNAPSHOT_DIR / f"step_{step}",
-                            extra={"experiment": cfg.to_dict(), "step": step, "validation": record})
+            save_positional(
+                model,
+                out_dir / SNAPSHOT_DIR / f"step_{step}",
+                extra={
+                    "experiment": cfg.to_dict(),
+                    "step": step,
+                    "validation": record,
+                    "lora": cfg.to_dict()["lora"],
+                    "full_ft": cfg.train.full_ft,
+                },
+            )
         if wb is not None:
             wb.log({f"val/{k}": v for k, v in record.items() if k != "step"}, step=step)
         return record
@@ -364,7 +484,9 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
     if val_data is not None and cfg.val.at_start and start_step == 0:
         validate(0)
     running = 0.0
+    step_times: list[float] = []
     for step in range(start_step + 1, cfg.train.steps + 1):
+        t_step = time.perf_counter()
         try:
             batch = next(data_iter)
         except StopIteration:
@@ -379,7 +501,10 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
         grad_norm = clip_gradients(model, cfg)
         optimizer.step()
 
-        running += float(loss.item())
+        running += float(loss.item())  # synchronizes with the GPU, so the step time below is real
+        step_times.append(time.perf_counter() - t_step)
+        if train_seconds is not None:
+            train_seconds += step_times[-1]
         if step % cfg.train.log_every == 0 or step == 1:
             avg = running / min(step - start_step, cfg.train.log_every)
             running = 0.0
@@ -400,9 +525,11 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
         if val_data is not None and (step % cfg.val.every == 0 or step == cfg.train.steps):
             record = validate(step)
         if step % cfg.train.save_every == 0 or step == cfg.train.steps:
-            save_train_checkpoint(out_dir, model, optimizer, step, cfg, counts, validation=record)
+            save_train_checkpoint(out_dir, model, optimizer, step, cfg, counts, validation=record,
+                                  train_seconds=train_seconds)
             logger.info("Saved checkpoint at step %d -> %s", step, out_dir)
 
+    gpu_name = torch.cuda.get_device_name(device) if device.type == "cuda" else None
     results = {
         "name": cfg.name,
         "seed": cfg.train.seed,
@@ -415,7 +542,9 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
         "peak_gpu_memory_gb": (
             round(torch.cuda.max_memory_allocated(device) / 2**30, 2) if device.type == "cuda" else None
         ),
-        "gpu_name": torch.cuda.get_device_name(device) if device.type == "cuda" else None,
+        "gpu_name": gpu_name,
+        "cost": cost_summary(cfg, counts, step_times=step_times, train_seconds=train_seconds,
+                             start_step=start_step, gpu_name=gpu_name),
     }
     if val_data is not None:
         results["validation"] = {

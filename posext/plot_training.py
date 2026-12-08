@@ -12,6 +12,8 @@ Writes to outputs/plots/<name>/ (gitignored; change with --out):
   compare.png    each sweep's selected setting on one axis (when there is more than one sweep)
   validation.png in-training validation (val NLL per length, passkey at the longest length) vs step,
                  one column per sweep (only when runs validated during training, `val.every` > 0)
+  train_val.png  train loss + val NLL@longest length vs step (same panels; val is the loss proxy)
+  test.png       final test PPL / NLL and passkey by length for runs with test JSON (winner bars)
   curves.csv     every logged point: group, run, step, loss, grad_norm, seconds
   val_curves.csv every validation point: group, run, label, step, metric, value
   summary.md     per run: final loss, validation PPL / passkey, selection, GPU, minutes
@@ -62,6 +64,9 @@ class Run:
     val_ppl: dict[str, float] = field(default_factory=dict)  # length -> ppl
     val_passkey: float | None = None
     val_points: dict[int, dict[str, float]] = field(default_factory=dict)  # in-training validation
+    test_ppl: dict[str, float] = field(default_factory=dict)  # length -> ppl (from results/)
+    test_nll: dict[str, float] = field(default_factory=dict)  # length -> nll
+    test_passkey: dict[str, float] = field(default_factory=dict)  # length -> accuracy
     gpu: str | None = None
     minutes: float | None = None
 
@@ -114,8 +119,56 @@ def _logs_oldest_first(paths: list[Path]) -> list[Path]:
     return sorted(paths, key=lambda p: (p.stat().st_mtime, p.name))
 
 
+def _passkey_result_rank(stem: str) -> int:
+    """Higher = preferred passkey file (v2_n50 > n50 > plain)."""
+    if stem.startswith("test_passkey_v2_n50_"):
+        return 3
+    if stem.startswith("test_passkey_n50_"):
+        return 2
+    if stem.startswith("test_passkey_"):
+        return 1
+    return 0
+
+
+def _attach_test_results(runs: dict[str, Run], results_dir: Path) -> None:
+    """Fill test_ppl / test_nll / test_passkey from results/sweeps/<name>/test_*.json if present."""
+    if not results_dir.is_dir():
+        return
+    for path in results_dir.glob("test_ppl_*.json"):
+        name = path.stem[len("test_ppl_") :]
+        if name not in runs:
+            continue
+        data = _read_json(path) or {}
+        lengths = data.get("lengths") or {}
+        runs[name].test_ppl = {str(k): float(v["ppl"]) for k, v in lengths.items() if "ppl" in v}
+        runs[name].test_nll = {str(k): float(v["nll"]) for k, v in lengths.items() if "nll" in v}
+    best_pk: dict[str, tuple[int, Path]] = {}
+    for path in results_dir.glob("test_passkey*.json"):
+        rank = _passkey_result_rank(path.stem)
+        if rank == 0:
+            continue
+        prefix = {
+            3: "test_passkey_v2_n50_",
+            2: "test_passkey_n50_",
+            1: "test_passkey_",
+        }[rank]
+        name = path.stem[len(prefix) :]
+        if name not in runs:
+            continue
+        prev = best_pk.get(name)
+        if prev is None or rank > prev[0]:
+            best_pk[name] = (rank, path)
+    for name, (_, path) in best_pk.items():
+        data = _read_json(path) or {}
+        by = data.get("by_length") or {}
+        if by:
+            runs[name].test_passkey = {str(k): float(v) for k, v in by.items()}
+        elif "accuracy" in data:
+            runs[name].test_passkey = {"all": float(data["accuracy"])}
+
+
 def load_sweep(sweep_dir: Path) -> list[Run]:
-    """Runs of a pipeline sweep (outputs/sweeps/<name>): logs + plan + selection + val results."""
+    """Runs of a pipeline sweep (outputs/sweeps/<name>): logs + plan + selection + val/test results."""
     plan = _read_json(sweep_dir / "plan.json")
     if plan is None:
         raise FileNotFoundError(f"{sweep_dir} has no plan.json (not a pipeline sweep?)")
@@ -150,6 +203,13 @@ def load_sweep(sweep_dir: Path) -> list[Run]:
             records = [json.loads(line) for line in history.read_text().splitlines() if line.strip()]
             run.val_points = {r["step"]: {k: v for k, v in r.items() if k not in ("step", "seconds")}
                               for r in records}
+    results_dir = Path(plan["results_dir"]) if plan.get("results_dir") else Path("results/sweeps") / group
+    # Prefer a results dir next to a copied sweep (sibling results/sweeps/<name>), then plan path.
+    local = sweep_dir.parent.parent / "results" / "sweeps" / group
+    for candidate in (local, results_dir, Path("results/sweeps") / group):
+        if candidate.is_dir():
+            _attach_test_results(runs, candidate)
+            break
     return list(runs.values())
 
 
@@ -213,19 +273,35 @@ def val_metrics(runs: list[Run]) -> list[str]:
 
 def summary_table(runs: list[Run]) -> str:
     lengths = sorted({k for r in runs for k in r.val_ppl}, key=int)
+    test_lengths = sorted({k for r in runs for k in r.test_ppl}, key=lambda x: int(x))
     head = ["group", "run", "regime", "steps", "final train loss"] + [f"val PPL {int(k) // 1024}k" for k in lengths]
-    head += ["val passkey", "selected", "GPU", "min"]
+    head += ["val passkey"]
+    head += [f"test PPL {int(k) // 1024}k" for k in test_lengths]
+    if any(r.test_passkey for r in runs):
+        head += ["test passkey"]
+    head += ["selected", "GPU", "min"]
     rows = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for r in runs:
         logged = f"{max(r.points)}/{r.total_steps}" + ("" if r.complete else " (stopped)")
         cells = [r.group, r.label, f"{r.regime} {r.seq_len // 1024}k" if r.regime else "", logged,
                  f"{r.final_loss():.4f}"]
         cells += [f"{r.val_ppl[k]:.2f}" if k in r.val_ppl else "" for k in lengths]
-        cells += [f"{r.val_passkey:.3f}" if r.val_passkey is not None else "", "yes" if r.selected else "",
+        cells += [f"{r.val_passkey:.3f}" if r.val_passkey is not None else ""]
+        cells += [f"{r.test_ppl[k]:.2f}" if k in r.test_ppl else "" for k in test_lengths]
+        if any(x.test_passkey for x in runs):
+            if "16384" in r.test_passkey:
+                cells.append(f"{r.test_passkey['16384']:.3f}")
+            elif "all" in r.test_passkey:
+                cells.append(f"{r.test_passkey['all']:.3f}")
+            elif r.test_passkey:
+                cells.append(f"{statistics.mean(r.test_passkey.values()):.3f}")
+            else:
+                cells.append("")
+        cells += ["yes" if r.selected else "",
                   r.gpu or "", f"{r.minutes:.0f}" if r.minutes is not None else ""]
         rows.append("| " + " | ".join(cells) + " |")
     note = ("\nfinal train loss = mean of the last 5 logged points (each a mean over `train.log_every` "
-            "steps); val = PG-19 validation PPL and passkey (seed 0) from the sweep.\n")
+            "steps); val = PG-19 validation PPL and passkey (seed 0); test = held-out JSON when present.\n")
     return "\n".join(rows) + "\n" + note
 
 
@@ -370,9 +446,115 @@ def plot_validation(runs: list[Run], out: Path) -> None:
     fig.legend(handles, list(colors), loc="lower center", ncol=min(len(handles), 5), frameon=False, fontsize=8,
                labelcolor=INK)
     # Two lines: one column (a single sweep) is too narrow for the full title on one.
-    fig.suptitle("Validation during training\n(PG-19 val NLL, val passkey accuracy)",
+    fig.suptitle("Validation during training\n(PG-19 val NLL = val loss, val passkey accuracy)",
                  color=INK, fontsize=12, x=0.01, ha="left")
     fig.tight_layout(rect=(0, 0.03 + 0.03 * math.ceil(len(handles) / 5), 1, 0.93))
+    fig.savefig(out, dpi=160)
+    plt.close(fig)
+    print(f"wrote {out}")
+
+
+def _longest_nll_key(run: Run) -> str | None:
+    keys = [k for p in run.val_points.values() for k in p if k.startswith("nll@")]
+    if not keys:
+        return None
+    return max(keys, key=lambda k: int(k.split("@")[1]))
+
+
+def plot_train_val_loss(runs: list[Run], window: int, out: Path) -> None:
+    """Train loss (solid) and val NLL at the longest length (dashed markers) vs step."""
+    runs = [r for r in runs if r.points]
+    if not runs:
+        return
+    plt = _plt()
+    groups = _groups(runs)
+    colors = _label_colors(runs)
+    ncols = min(3, len(groups))
+    nrows = math.ceil(len(groups) / ncols)
+    fig, axes = plt.subplots(nrows, ncols, figsize=(4.4 * ncols, 3.4 * nrows), sharex=True, sharey=True,
+                             squeeze=False)
+    for ax, (group, rs) in zip(axes.flat, groups):
+        for r in rs:
+            _draw(ax, r, "loss", colors[r.label], window, r.selected, r.label)
+            key = _longest_nll_key(r)
+            if key:
+                xs = [s for s in sorted(r.val_points) if key in r.val_points[s]]
+                ax.plot(
+                    xs,
+                    [r.val_points[s][key] for s in xs],
+                    color=colors[r.label],
+                    ls="--",
+                    marker="o",
+                    ms=3,
+                    lw=1.6 if r.selected else 1.0,
+                    alpha=1.0 if r.selected else 0.75,
+                )
+        _style(ax, group)
+    for ax in list(axes.flat)[len(groups):]:
+        ax.set_visible(False)
+    for ax in axes[-1]:
+        ax.set_xlabel("training step", color=MUTED, fontsize=8)
+    handles = [plt.Line2D([], [], color=c, lw=2) for c in colors.values()]
+    labels = list(colors)
+    handles += [
+        plt.Line2D([], [], color=INK, lw=2),
+        plt.Line2D([], [], color=INK, lw=1.6, ls="--", marker="o", ms=3),
+    ]
+    labels += ["solid = train loss", "dashed = val NLL (loss) @ longest length"]
+    fig.legend(handles, labels, loc="lower center", ncol=min(len(handles), 4), frameon=False, fontsize=8,
+               labelcolor=INK)
+    note = f" ({window}-point moving average on train)" if window > 1 else ""
+    fig.suptitle("Train loss and validation NLL" + note, color=INK, fontsize=12, x=0.01, ha="left")
+    fig.tight_layout(rect=(0, 0.05 + 0.03 * math.ceil(len(handles) / 4), 1, 0.95))
+    fig.savefig(out, dpi=160)
+    plt.close(fig)
+    print(f"wrote {out}")
+
+
+def plot_test_metrics(runs: list[Run], out: Path) -> None:
+    """Final test PPL (and NLL) + passkey by length for runs that have test JSON (usually winners)."""
+    runs = [r for r in runs if r.test_ppl or r.test_passkey]
+    if not runs:
+        return
+    plt = _plt()
+    # Prefer selected runs when several share a group; else all that have test results.
+    picks: list[Run] = []
+    for _, rs in _groups(runs):
+        chosen = [r for r in rs if r.selected] or rs
+        picks.extend(chosen)
+    lengths = sorted({int(k) for r in picks for k in r.test_ppl}, key=int)
+    if not lengths:
+        lengths = sorted({int(k) for r in picks for k in r.test_passkey if k.isdigit()}, key=int)
+    labels = [f"{r.group}\n{r.label}" for r in picks]
+    x = list(range(len(picks)))
+    width = 0.8 / max(len(lengths), 1)
+    fig, axes = plt.subplots(1, 2, figsize=(max(8, 1.6 * len(picks)), 4.2))
+
+    ax = axes[0]
+    for i, length in enumerate(lengths):
+        xs = [xi - 0.4 + width * (i + 0.5) for xi in x]
+        ys = [r.test_ppl.get(str(length), float("nan")) for r in picks]
+        ax.bar(xs, ys, width=width * 0.95, color=PALETTE[i % len(PALETTE)], label=f"PPL@{length // 1024}k")
+    _style(ax, "Test PPL (lower is better)")
+    ax.set_xticks(x)
+    ax.set_xticklabels(labels, fontsize=7, color=MUTED)
+    ax.legend(frameon=False, fontsize=8, labelcolor=INK)
+
+    ax = axes[1]
+    pk_lengths = sorted({int(k) for r in picks for k in r.test_passkey if k.isdigit()}, key=int) or lengths
+    width_pk = 0.8 / max(len(pk_lengths), 1)
+    for i, length in enumerate(pk_lengths):
+        xs = [xi - 0.4 + width_pk * (i + 0.5) for xi in x]
+        ys = [r.test_passkey.get(str(length), float("nan")) for r in picks]
+        ax.bar(xs, ys, width=width_pk * 0.95, color=PALETTE[i % len(PALETTE)], label=f"PK@{length // 1024}k")
+    _style(ax, "Test passkey (higher is better)")
+    ax.set_ylim(-0.05, 1.05)
+    ax.set_xticks(x)
+    ax.set_xticklabels(labels, fontsize=7, color=MUTED)
+    ax.legend(frameon=False, fontsize=8, labelcolor=INK)
+
+    fig.suptitle("Held-out test metrics (pipeline winner per sweep)", color=INK, fontsize=12, x=0.01, ha="left")
+    fig.tight_layout(rect=(0, 0.02, 1, 0.92))
     fig.savefig(out, dpi=160)
     plt.close(fig)
     print(f"wrote {out}")
@@ -414,6 +596,8 @@ def main(argv: list[str] | None = None) -> None:
     plot_facets(runs, "grad_norm", "Gradient norm (before clipping, log scale)", args.smooth, out / "grad_norm.png")
     plot_compare(runs, args.smooth, out / "compare.png")
     plot_validation(runs, out / "validation.png")
+    plot_train_val_loss(runs, args.smooth, out / "train_val.png")
+    plot_test_metrics(runs, out / "test.png")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,57 @@
+# RQ4: LoRA on all transformer linear layers + learned per-head freq/temp (YaRN init).
+# Targets: attention (Q/K/V/O) + MLP (gate/up/down). Embeddings and lm_head stay frozen.
+#
+#   bash scripts/scc/pipeline.sh configs/rq4/lora_all_temp_head_yarn.yaml --name rq4_lora_all_pos \
+#     --sweep lora.lr=1e-4,3e-4 --metric ruler --ruler-val
+name: rq4_lora_all_temp_head_yarn
+seed: 0
+model: allenai/OLMo-2-0425-1B
+dtype: bfloat16
+attn_implementation: sdpa
+pos:
+  mode: learned_freq_temp
+  granularity: head
+  init_from_yarn: true
+  temp:
+    form: adascale
+    length_source: tokens
+data:
+  regime: long
+  split: train
+  seq_len: 16384
+  target_len: 16384
+  max_sequences: 500  # = steps: one epoch
+  max_chunks_per_book: 1
+  num_workers: 0
+train:
+  steps: 500
+  batch_size: 1
+  lr: 1.0e-2          # positional params
+  weight_decay: 0.0
+  grad_clip: 1.0
+  clip_freq: 1.0
+  clip_temp: 1.0
+  clip_lora: 1.0
+  logit_chunk_size: 2048
+  log_every: 10
+  save_every: 100
+lora:
+  enabled: true
+  r: 8
+  alpha: 16
+  dropout: 0.05
+  target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+  lr: 1.0e-4          # adapters: much smaller than positional lr
+val:
+  every: 100
+  snapshots: false
+  ppl_lengths: [4096, 16384]
+  ppl_max_sequences: 8
+  passkey_lengths: [16384]
+  passkey_depths: [0.0, 0.25, 0.5, 0.75, 1.0]
+  passkey_n_per_cell: 6
+output_dir: outputs/rq4_lora_all_temp_head_yarn
+wandb:
+  enabled: false
+  project: frozenrope
+  run_name: rq4_lora_all_temp_head_yarn

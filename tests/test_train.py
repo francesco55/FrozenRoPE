@@ -156,6 +156,42 @@ def test_resume_keeps_history_up_to_checkpoint(tmp_path: Path, offline: None) ->
     assert history_steps(out) == [2]
 
 
+def test_cost_summary_in_train_summary(tmp_path: Path, offline: None) -> None:
+    """train_summary.json carries the cost block (handoff item 4); train_seconds adds up over a resume."""
+    out = tr.train(make_cfg(tmp_path / "run", steps=4, val={"every": 0}), device=torch.device("cpu"), no_wandb=True)
+    cost = json.loads((out / "train_summary.json").read_text())["cost"]
+    assert cost["mode"] == "learned_freq" and cost["regime"] == "long"
+    assert (cost["seq_len"], cost["target_len"], cost["batch_size"], cost["steps"]) == (32, 32, 1, 4)
+    assert cost["tokens_per_step"] == 32 and cost["tokens_seen"] == 4 * 32
+    assert cost["trainable_parameters"] > 0 and cost["resumed_from_step"] == 0
+    assert cost["train_seconds"] > 0 and cost["gpu_hours"] == pytest.approx(cost["train_seconds"] / 3600, abs=1e-4)
+    assert cost["steady_s_per_step"] > 0 and cost["steps_timed"] == 4 and cost["gpu_name"] is None
+    first = torch.load(out / tr.CHECKPOINT_NAME)["train_seconds"]
+    assert first == pytest.approx(cost["train_seconds"], abs=0.01)
+
+    tr.train(make_cfg(out, steps=6, val={"every": 0}), device=torch.device("cpu"), no_wandb=True, resume=True)
+    cost = json.loads((out / "train_summary.json").read_text())["cost"]
+    assert cost["resumed_from_step"] == 4 and cost["tokens_seen"] == 6 * 32
+    assert cost["train_seconds"] > first
+
+    # A checkpoint from before cost logging: the total is unknown, not silently partial.
+    state = torch.load(out / tr.CHECKPOINT_NAME)
+    del state["train_seconds"]
+    torch.save(state, out / tr.CHECKPOINT_NAME)
+    tr.train(make_cfg(out, steps=7, val={"every": 0}), device=torch.device("cpu"), no_wandb=True, resume=True)
+    cost = json.loads((out / "train_summary.json").read_text())["cost"]
+    assert cost["train_seconds"] is None and cost["gpu_hours"] is None and cost["steady_s_per_step"] > 0
+
+
+def test_cost_summary_skips_warmup_steps() -> None:
+    cfg = config_from_dict({"name": "x", "pos": {"mode": "learned_freq", "granularity": "shared"}})
+    times = [9.0] * tr.WARMUP_STEPS_UNTIMED + [1.0] * 20
+    cost = tr.cost_summary(cfg, {"trainable": 64}, step_times=times, train_seconds=65.0, start_step=0, gpu_name="X")
+    assert cost["steady_s_per_step"] == 1.0 and cost["steps_timed"] == 20
+    short = tr.cost_summary(cfg, {}, step_times=[3.0, 1.0], train_seconds=None, start_step=0, gpu_name=None)
+    assert short["steady_s_per_step"] == 2.0 and short["gpu_hours"] is None
+
+
 def test_validation_off_by_default() -> None:
     cfg = config_from_dict({"name": "x", "pos": {"mode": "learned_freq", "granularity": "shared"}})
     assert not cfg.val.enabled and tr.build_validation(cfg) is None

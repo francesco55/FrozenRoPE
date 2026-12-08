@@ -16,21 +16,28 @@ On an SCC login node (the wrapper sources env.sh and cds to the repo):
 One call queues everything, chained with `-hold_jid`:
 
   1. `train` array job (GPU, one task per variant): train (skipped for training-free modes)
-     -> PG-19 validation PPL -> validation passkey (seed 0). Skips what it already finished.
+     -> PG-19 validation PPL -> validation passkey (seed 0) -> with `--ruler-val`, RULER
+     validation split (100 samples per task and length, seed 1234; no prompt shared with the
+     test split). Skips what it already finished.
   2. `ruler_prepare` (CPU, test split), only if RULER test data is missing; runs alongside 1.
+     (`ruler_val_prepare`, validation split, before 1 if `--ruler-val` and that data is missing.)
   3. `select` (CPU): rank variants on validation, write `selection.json`.
   4. `test` (GPU): PG-19 test PPL + passkey (seed 1) for the selected variant only.
-  5. `ruler` array job (GPU, one task per length): RULER test split (500 samples per task) for
-     the selected variant, then `ruler_merge` (CPU) combines the lengths into one result.
+  5. `ruler` array job (GPU, one task per length, or per length x task with
+     `--ruler-split-tasks`): RULER test split (500 samples per task) for the selected variant,
+     then `ruler_merge` (CPU) combines the cells into one result. `--ruler-max-batch-tokens`
+     decodes in batches (see posext/eval/ruler.py; check it with `ruler compare` first).
 
 Selection uses validation data only (PG-19 validation split, passkey seed 0); the test split
-and passkey seed 1 are touched only by the winner. Default score is the YaRN grid's combined
-z-score: NLL at the longest length + passkey accuracy at the longest length (plans from before
-2026-11-30 used passkey over all lengths, as the YaRN grid does; they keep that). Sweep hyperparameters, not seeds: picking the best seed on
-validation is not a result.
+and passkey seed 1 are touched only by the winner. Default selection is **val passkey at the
+longest length** (16k). `--metric combined` still offers a weighted NLL+passkey z-score (plans
+from before 2026-11-30 used passkey over all lengths; they keep that). `--metric ruler` ranks
+on the RULER validation average at the longest RULER length (implies `--ruler-val`; ties go to
+lower NLL). Sweep hyperparameters, not seeds: picking the best seed on validation is not a
+result.
 
 Layout: `outputs/sweeps/<name>/` holds `plan.json`, generated `configs/`, `runs/<variant>/`
-(positional params + `val_ppl.json` / `val_passkey.json`), `selection.json`, `logs/` and
+(positional params + `val_ppl.json` / `val_passkey.json` [+ `val_ruler.json`, `ruler_val/`]), `selection.json`, `logs/` and
 `ruler_test/` predictions (+ per-length partial results). Test results go to `results/sweeps/<name>/test_{ppl,passkey,ruler}_<variant>.json`.
 
 Re-running the same command with the same `--name` is safe: it resubmits, and every stage
@@ -67,13 +74,16 @@ RESULTS_ROOT = Path("results/sweeps")
 STAGE_SCRIPT = Path("scripts/scc/sweep_stage.qsub")
 PREPARE_SCRIPT = Path("scripts/scc/ruler_prepare.qsub")
 
-# Same request as scripts/scc/train.qsub: Ampere+ (bf16), >= 40 GB. h_rt is added per stage.
-GPU_RESOURCES = ("-l", "gpus=1", "-l", "gpu_c=8.0", "-l", "gpu_memory=40G", "-pe", "omp", "8")
+# Same request as scripts/scc/train.qsub: any Ampere+ GPU (bf16) with >= 40 GB, type not pinned
+# (GPU-hours are not a figure axis; any card that fits is fine). `--gpu-memory` raises the floor
+# (full fine-tuning: 48G), `--gpu-type` pins a type. h_rt is added per stage.
+GPU_RESOURCES = ("-l", "gpus=1", "-l", "gpu_c=8.0", "-pe", "omp", "8")
+DEFAULT_GPU_MEMORY = "40G"
 CPU_RESOURCES = ("-pe", "omp", "1")
 # Environment forwarded to jobs (SGE does not forward the submitting shell's environment).
-FORWARD_ENV = ("POSEXT_ROOT", "POSEXT_STUDENT_ROOT", "POSEXT_DATA_CACHE", "POSEXT_RULER_ROOT")
+FORWARD_ENV = ("POSEXT_ROOT", "POSEXT_STUDENT_ROOT", "POSEXT_SHARED_ROOT", "POSEXT_DATA_CACHE", "POSEXT_RULER_ROOT")
 TRAINING_FREE_MODES = ("none", "pi", "yarn")
-METRICS = ("combined", "ppl", "passkey")
+METRICS = ("combined", "ppl", "passkey", "ruler")
 
 VAL_PASSKEY_SEED = 0  # validation prompts (same as the YaRN grid and val_ppl.qsub)
 TEST_PASSKEY_SEED = 1  # test prompts (same as eval.qsub)
@@ -206,7 +216,12 @@ def expand_variants(
         if isinstance(raw.get("wandb"), dict):
             raw["wandb"]["run_name"] = name
         cfg = config_from_dict(raw)  # rejects unknown keys and bad pos settings
-        trainable = cfg.pos.get("mode", "none") not in TRAINING_FREE_MODES
+        # Training-free pos modes become trainable when LoRA or full FT is enabled (RQ4).
+        trainable = (
+            cfg.pos.get("mode", "none") not in TRAINING_FREE_MODES
+            or cfg.lora.enabled
+            or cfg.train.full_ft
+        )
         if trainable:
             if cfg.train.steps < 1:
                 raise ValueError(f"{name}: train.steps must be >= 1")
@@ -243,7 +258,14 @@ def build_plan(args: argparse.Namespace) -> tuple[dict[str, Any], list[dict[str,
         "axes": {k: v for k, v in axes},
         "variants": [asdict(v) for v in variants],
         # Passkey at the longest length: 4k/8k passkey is near 100% for most runs and would dilute it.
-        "selection": {"metric": args.metric, "ppl_length": max(lengths), "passkey_length": max(lengths)},
+        "selection": {
+            "metric": args.metric,
+            "ppl_length": max(lengths),
+            "passkey_length": max(lengths),
+            # Gradescope / #13: retrieval matters more than PPL; override with flags.
+            "nll_weight": args.nll_weight,
+            "passkey_weight": args.passkey_weight,
+        },
         "eval": {
             "ppl_lengths": lengths,
             "ppl_max_sequences": args.ppl_max_sequences,
@@ -256,6 +278,16 @@ def build_plan(args: argparse.Namespace) -> tuple[dict[str, Any], list[dict[str,
             "ruler_max_samples": args.ruler_max_samples,
         },
     }
+    # Added only when set, so plans of existing sweeps (without these keys) stay identical.
+    for key in ("ruler_max_batch_tokens", "ruler_max_new_tokens", "test_ppl_max_sequences"):
+        if getattr(args, key, None):
+            plan["eval"][key] = getattr(args, key)
+    if getattr(args, "ruler_split_tasks", False):
+        plan["eval"]["ruler_split_tasks"] = True
+    # Added only when set, like the RULER options above.
+    if getattr(args, "ruler_val", False) or args.metric == "ruler":
+        plan["eval"]["ruler_val"] = True
+        plan["selection"]["ruler_length"] = max(ruler_lengths(plan))
     return plan, raws
 
 
@@ -303,6 +335,11 @@ def hms(hours: float) -> str:
 
 def ruler_test_ready(tasks: str | None, lengths: str | None) -> bool:
     """Whether every RULER test file has matching metadata (cheap; no data is read)."""
+    return ruler_data_ready(tasks, lengths, "test")
+
+
+def ruler_data_ready(tasks: str | None, lengths: str | None, split: str) -> bool:
+    """Whether every RULER file of `split` has matching metadata (cheap; no data is read)."""
     from posext.eval.ruler import (
         DEFAULT_LENGTHS,
         DEFAULT_NUM_SAMPLES,
@@ -318,13 +355,13 @@ def ruler_test_ready(tasks: str | None, lengths: str | None) -> bool:
     length_list = [int(x) for x in lengths.split(",")] if lengths else list(DEFAULT_LENGTHS)
     for length in length_list:
         for task in task_list:
-            path = data_file(root, length, task, "test")
+            path = data_file(root, length, task, split)
             meta_path = path.with_suffix(".meta.json")
             if not path.is_file() or not meta_path.is_file():
                 return False
             meta = json.loads(meta_path.read_text())
             if (meta.get("seed"), meta.get("split"), meta.get("num_samples")) != (
-                SPLIT_SEEDS["test"], "test", DEFAULT_NUM_SAMPLES["test"]
+                SPLIT_SEEDS[split], split, DEFAULT_NUM_SAMPLES[split]
             ):
                 return False
     return True
@@ -345,11 +382,22 @@ def _job_name(sweep: str, stage: str) -> str:
     return f"sw-{stage}-{_slug(sweep)}"[:60]
 
 
-def qsub_commands(plan: dict[str, Any], args: argparse.Namespace, *, prepare_ruler: bool) -> dict[str, list[str]]:
+def gpu_resources(args: argparse.Namespace) -> list[str]:
+    """qsub resource flags for a GPU job: Ampere+, a memory floor, and the type only if pinned."""
+    memory = getattr(args, "gpu_memory", None) or DEFAULT_GPU_MEMORY
+    gpu = [*GPU_RESOURCES, "-l", f"gpu_memory={memory}"]
+    if getattr(args, "gpu_type", None):
+        gpu += ["-l", f"gpu_type={args.gpu_type}"]
+    return gpu
+
+
+def qsub_commands(
+    plan: dict[str, Any], args: argparse.Namespace, *, prepare_ruler: bool, prepare_ruler_val: bool = False
+) -> dict[str, list[str]]:
     """The qsub argv per stage, in submission order. `{train}` etc. are filled with job ids."""
     sweep, sweep_dir = plan["name"], plan["sweep_dir"]
     log_dir = f"{sweep_dir}/logs/"
-    gpu = list(GPU_RESOURCES) + (["-l", f"gpu_type={args.gpu_type}"] if args.gpu_type else [])
+    gpu = gpu_resources(args)
 
     def base(stage: str, hours: float, resources: Sequence[str], hold: Sequence[str] = ()) -> list[str]:
         cmd = ["qsub", "-terse", "-cwd", "-j", "y", "-o", log_dir, "-N", _job_name(sweep, stage),
@@ -361,33 +409,39 @@ def qsub_commands(plan: dict[str, Any], args: argparse.Namespace, *, prepare_rul
     def stage_env(stage: str) -> list[str]:
         return ["-v", _forward_env({"SWEEP_DIR": sweep_dir, "STAGE": stage}), str(STAGE_SCRIPT)]
 
-    n = len(plan["variants"])
-    cmds: dict[str, list[str]] = {}
-    train_hours = args.train_hours
-    if train_hours is None:  # validation evals alone take minutes; shorter requests start sooner
-        train_hours = 6.0 if any(v.get("trainable", True) for v in plan["variants"]) else 1.0
-    train = base("train", train_hours, gpu) + ["-t", f"1-{n}"]
-    if args.max_concurrent:
-        train += ["-tc", str(args.max_concurrent)]
-    cmds["train"] = train + stage_env("variant")
-    if prepare_ruler:
+    def prepare(stage: str, split: str) -> list[str]:
         # qsub -v separates variables with commas, so lists go as a:b (ruler_prepare.qsub converts).
-        env = {"SPLIT": "test"}
+        env = {"SPLIT": split}
         if args.ruler_tasks:
             env["TASKS"] = args.ruler_tasks.replace(",", ":")
         if args.ruler_lengths:
             env["LENGTHS"] = args.ruler_lengths.replace(",", ":")
         # Resources and wall time come from the #$ lines of ruler_prepare.qsub.
-        cmds["ruler_prepare"] = [
-            "qsub", "-terse", "-cwd", "-j", "y", "-o", log_dir, "-N", _job_name(sweep, "rulerprep"),
-            "-v", _forward_env(env), str(PREPARE_SCRIPT),
-        ]
+        return ["qsub", "-terse", "-cwd", "-j", "y", "-o", log_dir, "-N", _job_name(sweep, stage),
+                "-v", _forward_env(env), str(PREPARE_SCRIPT)]
+
+    n = len(plan["variants"])
+    cmds: dict[str, list[str]] = {}
+    train_hours = args.train_hours
+    if train_hours is None:  # validation evals alone take minutes; shorter requests start sooner
+        train_hours = 6.0 if any(v.get("trainable", True) for v in plan["variants"]) else 1.0
+        if plan["eval"].get("ruler_val"):  # + 2,400 RULER validation samples per variant
+            train_hours += 2.0
+    if prepare_ruler_val:
+        cmds["ruler_val_prepare"] = prepare("rulervalprep", "validation")
+    hold_train = ["{ruler_val_prepare}"] if prepare_ruler_val else []
+    train = base("train", train_hours, gpu, hold_train) + ["-t", f"1-{n}"]
+    if args.max_concurrent:
+        train += ["-tc", str(args.max_concurrent)]
+    cmds["train"] = train + stage_env("variant")
+    if prepare_ruler:
+        cmds["ruler_prepare"] = prepare("rulerprep", "test")
     cmds["select"] = base("select", 0.5, CPU_RESOURCES, ["{train}"]) + stage_env("select")
     cmds["test"] = base("test", args.test_hours, gpu, ["{select}"]) + stage_env("test")
     if plan["eval"]["ruler"]:
         hold = ["{select}"] + (["{ruler_prepare}"] if prepare_ruler else [])
-        n_len = len(ruler_lengths(plan))
-        cmds["ruler"] = base("ruler", args.ruler_hours, gpu, hold) + ["-t", f"1-{n_len}"] + stage_env("ruler")
+        n_cells = len(ruler_cells(plan))
+        cmds["ruler"] = base("ruler", args.ruler_hours, gpu, hold) + ["-t", f"1-{n_cells}"] + stage_env("ruler")
         cmds["ruler_merge"] = base("rulermerge", 0.5, CPU_RESOURCES, ["{ruler}"]) + stage_env("ruler_merge")
     return cmds
 
@@ -406,17 +460,20 @@ def submit(args: argparse.Namespace, *, qsub: Callable[[list[str]], str] = run_q
     if not Path("posext/pipeline.py").is_file() or not STAGE_SCRIPT.is_file():
         raise SystemExit("run from the repo root (scripts/scc/pipeline.sh does this)")
     plan, raws = build_plan(args)
-    prepare_ruler = False
-    if plan["eval"]["ruler"]:
+    prepare_ruler = prepare_ruler_val = False
+    if plan["eval"]["ruler"] or plan["eval"].get("ruler_val"):
         from posext.eval.ruler import default_ruler_root
 
         if not args.dry_run and not (default_ruler_root() / "scripts").is_dir():
             raise SystemExit(
                 f"No RULER checkout at {default_ruler_root()}: run scripts/scc/ruler_setup.sh on a "
-                "login node first, or pass --no-ruler"
+                "login node first, or pass --no-ruler (and no --ruler-val / --metric ruler)"
             )
+    if plan["eval"]["ruler"]:
         prepare_ruler = not ruler_test_ready(args.ruler_tasks, args.ruler_lengths)
-    cmds = qsub_commands(plan, args, prepare_ruler=prepare_ruler)
+    if plan["eval"].get("ruler_val"):
+        prepare_ruler_val = not ruler_data_ready(args.ruler_tasks, args.ruler_lengths, "validation")
+    cmds = qsub_commands(plan, args, prepare_ruler=prepare_ruler, prepare_ruler_val=prepare_ruler_val)
 
     print(f"Sweep {plan['name']}: {len(plan['variants'])} variant(s) of {plan['base_config']}")
     for v in plan["variants"]:
@@ -424,6 +481,9 @@ def submit(args: argparse.Namespace, *, qsub: Callable[[list[str]], str] = run_q
     print(f"Selection: {plan['selection']['metric']} on validation; test evals on the winner only")
     if plan["eval"]["ruler"]:
         print("RULER test data: " + ("will be generated first (ruler_prepare job)" if prepare_ruler else "ready"))
+    if plan["eval"].get("ruler_val"):
+        print("RULER validation data: "
+              + ("will be generated first (ruler_val_prepare job)" if prepare_ruler_val else "ready"))
 
     if args.dry_run:
         for stage, cmd in cmds.items():
@@ -474,8 +534,9 @@ def _read_json(path: Path) -> Any:
 
 def _ppl_args(plan: dict[str, Any], split: str) -> list[str]:
     ev = plan["eval"]
+    n = ev.get("test_ppl_max_sequences") if split == "test" else None
     return ["--split", split, "--lengths", ",".join(map(str, ev["ppl_lengths"])),
-            "--max-sequences", str(ev["ppl_max_sequences"]), "--device", "cuda"]
+            "--max-sequences", str(n or ev["ppl_max_sequences"]), "--device", "cuda"]
 
 
 def model_args(v: dict[str, Any]) -> list[str]:
@@ -511,6 +572,28 @@ def stage_variant(sweep_dir: Path, index: int, *, run: Callable[[list[str]], Non
     if not out.is_file():
         seed = plan["eval"]["val_passkey_seed"]
         run(_py("posext.eval.passkey", *model_args(v), *_passkey_args(plan, seed), "--out", str(out)))
+    if plan["eval"].get("ruler_val"):
+        out = run_dir / "val_ruler.json"
+        done = _read_json(out)
+        if done is None or not done.get("complete"):  # resumes from its prediction files
+            run(_ruler_cmd(plan, v, "validation", run_dir / "ruler_val", out,
+                           ruler_tasks(plan), ruler_lengths(plan)))
+
+
+def _ruler_cmd(plan: dict[str, Any], v: dict[str, Any], split: str, pred_dir: Path, out: Path,
+               tasks: Sequence[str], lengths: Sequence[int]) -> list[str]:
+    """`posext.eval.ruler run` for one variant with the plan's RULER settings."""
+    cmd = _py("posext.eval.ruler", "run", *model_args(v), "--split", split, "--device", "cuda",
+              "--tag", v["name"], "--pred-dir", str(pred_dir), "--out", str(out),
+              "--tasks", ",".join(tasks), "--lengths", ",".join(map(str, lengths)))
+    ev = plan["eval"]
+    if ev.get("ruler_max_samples"):
+        cmd += ["--max-samples", str(ev["ruler_max_samples"])]
+    if ev.get("ruler_max_batch_tokens"):
+        cmd += ["--max-batch-tokens", str(ev["ruler_max_batch_tokens"])]
+    if ev.get("ruler_max_new_tokens"):
+        cmd += ["--max-new-tokens", str(ev["ruler_max_new_tokens"])]
+    return cmd
 
 
 def _zscores(values: list[float]) -> list[float]:
@@ -524,27 +607,42 @@ def _select_acc(row: dict[str, Any]) -> float:
     return row.get("passkey_select", row["passkey_accuracy"])
 
 
-def rank_variants(rows: list[dict[str, Any]], metric: str) -> list[dict[str, Any]]:
+def rank_variants(
+    rows: list[dict[str, Any]],
+    metric: str,
+    *,
+    nll_weight: float = 0.25,
+    passkey_weight: float = 0.75,
+) -> list[dict[str, Any]]:
     """Add a `score` (higher is better) to each row and sort; ties go to lower NLL, then index.
 
-    With two candidates that each win one metric, `combined` is always a tie (lower NLL wins).
+    With two candidates that each win one metric under equal weights, `combined` is always a
+    tie (lower NLL wins).
 
-    `combined` is the YaRN grid's score: 0.5 * z(-NLL) + 0.5 * z(passkey accuracy), z-scores
-    over the candidates (posext.baselines.yarn_grid.combined_score). The passkey accuracy is
-    `passkey_select` when a row has it (accuracy at the plan's `passkey_length`), else the
-    accuracy over all lengths (plans written before `passkey_length` existed).
+    `combined` is a weighted mix of z(-NLL) and z(passkey) over the candidates (optional;
+    submit default is `--metric passkey`). Equal weights recover the YaRN-grid 0.5 / 0.5 score.
+    The passkey accuracy is `passkey_select` when a row has it (accuracy at the plan's
+    `passkey_length`), else the accuracy over all lengths (older plans).
+
+    `ruler` ranks on `ruler_select`: the RULER validation average over tasks at the plan's
+    `ruler_length` (0-100).
     """
     if metric not in METRICS:
         raise ValueError(f"metric must be one of {METRICS}, got {metric!r}")
+    if nll_weight < 0 or passkey_weight < 0 or nll_weight + passkey_weight <= 0:
+        raise ValueError(f"need non-negative weights with positive sum, got {nll_weight}, {passkey_weight}")
     if metric == "combined":
         z_nll = _zscores([-r["nll"] for r in rows])
         z_acc = _zscores([_select_acc(r) for r in rows])
-        scores = [0.5 * a + 0.5 * b for a, b in zip(z_nll, z_acc)]
+        w = nll_weight + passkey_weight
+        scores = [(nll_weight * a + passkey_weight * b) / w for a, b in zip(z_nll, z_acc)]
     elif metric == "ppl":
         scores = [-r["nll"] for r in rows]
+    elif metric == "ruler":
+        scores = [r["ruler_select"] for r in rows]
     else:
         scores = [_select_acc(r) for r in rows]
-    # Round so exact ties (e.g. two candidates that each win one metric: z = +1 / -1 and -1 / +1)
+    # Round so exact ties (e.g. two candidates that each win one metric under equal weights)
     # reach the tie-breakers instead of being decided by float noise around 0.
     ranked = [{**r, "score": round(s, 9)} for r, s in zip(rows, scores)]
     ranked.sort(key=lambda r: (-r["score"], r["nll"], r["index"]))
@@ -556,11 +654,16 @@ def stage_select(sweep_dir: Path) -> dict[str, Any]:
     plan = load_plan(sweep_dir)
     length = str(plan["selection"]["ppl_length"])
     pk_length = plan["selection"].get("passkey_length")  # None: older plans rank on all lengths
+    ruler_length = plan["selection"].get("ruler_length")  # set when the plan has RULER validation
+    need_ruler = plan["selection"]["metric"] == "ruler"
     rows, missing = [], []
     for v in plan["variants"]:
         run_dir = Path(v["run_dir"])
         ppl, pk = _read_json(run_dir / "val_ppl.json"), _read_json(run_dir / "val_passkey.json")
-        if ppl is None or pk is None:
+        rv = _read_json(run_dir / "val_ruler.json") if ruler_length else None
+        if rv is not None and not rv.get("complete"):
+            rv = None  # the variant job hit its wall time mid-RULER: partial, not comparable
+        if ppl is None or pk is None or (need_ruler and rv is None):
             missing.append(v["name"])
             continue
         rows.append({
@@ -574,25 +677,37 @@ def stage_select(sweep_dir: Path) -> dict[str, Any]:
             if str(pk_length) not in pk["by_length"]:
                 raise SystemExit(f"{run_dir / 'val_passkey.json'} has no passkey at length {pk_length}")
             rows[-1]["passkey_select"] = pk["by_length"][str(pk_length)]
+        if rv is not None:
+            if str(ruler_length) not in rv["avg_by_length"]:
+                raise SystemExit(f"{run_dir / 'val_ruler.json'} has no RULER average at length {ruler_length}")
+            rows[-1].update(ruler_avg=rv["avg"], ruler_by_length=rv["avg_by_length"],
+                            ruler_select=rv["avg_by_length"][str(ruler_length)])
     if missing:
         logger.warning("No validation results for %d variant(s): %s (see logs/)", len(missing), missing)
     if not rows:
         raise SystemExit(f"No variant of {plan['name']} finished validation; nothing to select")
-    ranked = rank_variants(rows, plan["selection"]["metric"])
+    sel = plan["selection"]
+    nll_w = float(sel.get("nll_weight", 0.25))
+    pk_w = float(sel.get("passkey_weight", 0.75))
+    ranked = rank_variants(rows, sel["metric"], nll_weight=nll_w, passkey_weight=pk_w)
     selection = {
         "sweep": plan["name"],
-        "metric": plan["selection"]["metric"],
+        "metric": sel["metric"],
+        "nll_weight": nll_w,
+        "passkey_weight": pk_w,
         "ppl_length": int(length),
         "passkey_length": pk_length,
+        "ruler_length": ruler_length,
         "best": ranked[0],
         "ranking": ranked,
         "missing": missing,
         "selected_at": time.strftime("%Y-%m-%d %H:%M:%S"),
     }
     _write_json(Path(sweep_dir) / "selection.json", selection)
-    logger.info("Selected %s (score %.3f, val PPL@%s %.3f, passkey %.3f, passkey used for ranking %.3f)",
+    logger.info("Selected %s (score %.3f, val PPL@%s %.3f, passkey %.3f, passkey used for ranking %.3f%s)",
                 ranked[0]["name"], ranked[0]["score"], length, ranked[0]["ppl"], ranked[0]["passkey_accuracy"],
-                _select_acc(ranked[0]))
+                _select_acc(ranked[0]),
+                f", val RULER@{ruler_length} {ranked[0]['ruler_select']:.2f}" if "ruler_select" in ranked[0] else "")
     return selection
 
 
@@ -606,7 +721,7 @@ def _best(sweep_dir: Path) -> dict[str, Any]:
 def test_paths(plan: dict[str, Any], variant: str) -> dict[str, Path]:
     """Where the test results of a variant are written."""
     root = Path(plan["results_dir"])
-    return {k: root / f"test_{k}_{variant}.json" for k in ("ppl", "passkey", "ruler")}
+    return {k: root / f"test_{k}_{variant}.json" for k in ("ppl", "passkey", "ruler", "ruler_depth")}
 
 
 def stage_test(sweep_dir: Path, *, run: Callable[[list[str]], None] = _run) -> None:
@@ -654,7 +769,7 @@ def retest(args: argparse.Namespace, *, qsub: Callable[[list[str]], str] = run_q
     if not STAGE_SCRIPT.is_file():
         raise SystemExit("run from the repo root (scripts/scc/pipeline.sh does this)")
     n, prompt = args.passkey_n_per_cell, args.passkey_prompt
-    gpu = list(GPU_RESOURCES) + (["-l", f"gpu_type={args.gpu_type}"] if args.gpu_type else [])
+    gpu = gpu_resources(args)
     submitted: dict[str, str] = {}
     for sweep_dir in args.sweep_dirs:
         plan = load_plan(sweep_dir)
@@ -702,30 +817,36 @@ def ruler_tasks(plan: dict[str, Any]) -> list[str]:
     return [x for x in given.split(",") if x] if given else list(DEFAULT_TASKS)
 
 
+def ruler_cells(plan: dict[str, Any]) -> list[tuple[int, list[str]]]:
+    """(length, tasks) per RULER array task: one per length, or one per length x task with
+    `ruler_split_tasks` (more jobs in parallel, same GPU-hours plus one model load each)."""
+    lengths, tasks = ruler_lengths(plan), ruler_tasks(plan)
+    if plan["eval"].get("ruler_split_tasks"):
+        return [(n, [t]) for n in lengths for t in tasks]
+    return [(n, tasks) for n in lengths]
+
+
 def _ruler_pred_dir(sweep_dir: Path, variant: str) -> Path:
     return Path(sweep_dir) / "ruler_test" / variant
 
 
 def stage_ruler(sweep_dir: Path, index: int, *, run: Callable[[list[str]], None] = _run) -> None:
-    """Array task: RULER test split at one length (index is 1-based) for the selected variant.
+    """Array task: RULER test split for one cell of `ruler_cells` (index is 1-based) for the
+    selected variant: one length, or one length x task with `ruler_split_tasks`.
 
-    Lengths run as separate jobs so 16k does not hold up 4k / 8k; all write into one prediction
+    Cells run as separate jobs so 16k does not hold up 4k / 8k; all write into one prediction
     dir (one file per task and length). Resumable.
     """
     plan, best = load_plan(sweep_dir), _best(sweep_dir)
-    length = ruler_lengths(plan)[index - 1]
+    length, tasks = ruler_cells(plan)[index - 1]
     pred_dir = _ruler_pred_dir(sweep_dir, best["name"])
-    out = pred_dir / f"result_{length}.json"
+    suffix = f"{length}_{tasks[0]}" if plan["eval"].get("ruler_split_tasks") else str(length)
+    out = pred_dir / f"result_{suffix}.json"
     done = _read_json(out)
     if done is not None and done.get("complete"):
         logger.info("RULER @ %d already complete: %s", length, out)
         return
-    cmd = _py("posext.eval.ruler", "run", *model_args(best), "--split", "test", "--device", "cuda",
-              "--tag", best["name"], "--pred-dir", str(pred_dir), "--out", str(out),
-              "--tasks", ",".join(ruler_tasks(plan)), "--lengths", str(length))
-    if plan["eval"].get("ruler_max_samples"):
-        cmd += ["--max-samples", str(plan["eval"]["ruler_max_samples"])]
-    run(cmd)
+    run(_ruler_cmd(plan, best, "test", pred_dir, out, tasks, [length]))
 
 
 def stage_ruler_merge(sweep_dir: Path) -> dict[str, Any]:
@@ -743,7 +864,34 @@ def stage_ruler_merge(sweep_dir: Path) -> dict[str, Any]:
         logger.warning("RULER incomplete for %s (a length job failed or hit wall time?): %s", best["name"], out)
     else:
         logger.info("RULER avg %.2f %s -> %s", results["avg"], results["avg_by_length"], out)
+    write_ruler_depth(sweep_dir)
     return results
+
+
+def write_ruler_depth(sweep_dir: Path, *, tokenizer: Any | None = None) -> dict[str, Any] | None:
+    """Depth analysis (posext.eval.ruler_depth) of the selected variant's RULER test predictions.
+
+    Called by `ruler_merge`; also usable on finished sweeps (`pipeline ruler_depth <dirs>`).
+    Never fails the merge: a missing data file or prediction dir is logged and skipped.
+    """
+    from posext.eval import ruler_depth
+
+    plan, best = load_plan(sweep_dir), _best(sweep_dir)
+    pred_dir = _ruler_pred_dir(sweep_dir, best["name"])
+    tasks = [t for t in ruler_tasks(plan) if t in ruler_depth.SINGLE_ANSWER_TASKS]
+    if not tasks or not pred_dir.is_dir():
+        logger.info("No RULER depth analysis for %s (no single-answer tasks or predictions)", best["name"])
+        return None
+    try:
+        res = ruler_depth.analyze_predictions(pred_dir, tasks=tasks, lengths=ruler_lengths(plan), tokenizer=tokenizer)
+    except (FileNotFoundError, RuntimeError, OSError) as e:
+        logger.warning("RULER depth analysis skipped for %s: %s", best["name"], e)
+        return None
+    res["tag"] = best["name"]
+    out = test_paths(plan, best["name"])["ruler_depth"]
+    _write_json(out, res)
+    logger.info("RULER depth -> %s", out)
+    return res
 
 
 def status(sweep_dir: Path) -> str:
@@ -752,8 +900,10 @@ def status(sweep_dir: Path) -> str:
     length = str(plan["selection"]["ppl_length"])
     sel = _read_json(Path(sweep_dir) / "selection.json")
     best = sel["best"]["name"] if sel else None
+    rl = plan["selection"].get("ruler_length")
     lines = [f"Sweep {plan['name']}  (submitted {plan.get('submitted', '-')}, jobs {plan.get('jobs', {})})",
-             f"{'variant':60s} {'trained':>7s} {'valPPL@' + length:>11s} {'passkey':>8s} {'pk@' + length:>9s}"]
+             f"{'variant':60s} {'trained':>7s} {'valPPL@' + length:>11s} {'passkey':>8s} {'pk@' + length:>9s}"
+             + (f" {'RULER@' + str(rl):>11s}" if rl else "")]
     for v in plan["variants"]:
         run_dir = Path(v["run_dir"])
         trained = "yes" if (run_dir / "train_summary.json").is_file() else (
@@ -764,24 +914,37 @@ def status(sweep_dir: Path) -> str:
         pk_long = pk["by_length"].get(length) if pk else None
         pk_long_s = f"{pk_long:.3f}" if pk_long is not None else "-"
         mark = "  <- selected" if v["name"] == best else ""
-        lines.append(f"{v['name']:60s} {trained:>7s} {ppl_s:>11s} {pk_s:>8s} {pk_long_s:>9s}{mark}")
+        ruler_s = ""
+        if rl:  # val RULER average at the selection length; * = partial (job hit its wall time)
+            rv = _read_json(run_dir / "val_ruler.json")
+            got = (rv.get("avg_by_length") or {}).get(str(rl)) if rv else None
+            cell = "-" if got is None else f"{got:.2f}" + ("" if rv.get("complete") else "*")
+            ruler_s = f" {cell:>11s}"
+        lines.append(f"{v['name']:60s} {trained:>7s} {ppl_s:>11s} {pk_s:>8s} {pk_long_s:>9s}{ruler_s}{mark}")
     if best:
         paths = test_paths(plan, best)
         lines.append(f"\nTest results for {best}:")
         for key, path in paths.items():
             res = _read_json(path)
             try:
-                if res is None and key == "ruler" and not plan["eval"].get("ruler", True):
+                if res is None and key == "ruler_depth":
+                    summary = "pending (written by ruler_merge; backfill: pipeline ruler_depth <sweep>)"
+                elif res is None and key == "ruler" and not plan["eval"].get("ruler", True):
                     summary = "not run (--no-ruler)"
                 elif res is None and key == "ruler":
-                    lens = [p.stem.split("_")[-1] for p in sorted(_ruler_pred_dir(sweep_dir, best).glob("result_*.json"))]
-                    summary = "pending" + (f" (lengths with results: {', '.join(lens)})" if lens else "")
+                    lens = [p.stem.removeprefix("result_") for p in sorted(_ruler_pred_dir(sweep_dir, best).glob("result_*.json"))]
+                    summary = "pending" + (f" (cells with results: {', '.join(lens)})" if lens else "")
                 elif res is None:
                     summary = "pending"
                 elif key == "ppl":
                     summary = "  ".join(f"PPL@{k}={s['ppl']:.3f}" for k, s in res["lengths"].items())
                 elif key == "passkey":
                     summary = f"acc={res['accuracy']:.3f}  by length {res['by_length']}"
+                elif key == "ruler_depth" and res is not None:
+                    summary = "  ".join(
+                        f"@{L}: by depth {[None if a is None else round(a) for a in h['acc_by_depth']]}"
+                        f" copy={h['distractor_copy_pct']}% last-bin={h['copy_last_bin_pct']}%"
+                        for L, h in res["headline"].items())
                 else:
                     summary = f"avg={res['avg']}  by length {res['avg_by_length']}  complete={res['complete']}"
             except (KeyError, TypeError, ValueError):
@@ -814,21 +977,53 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     sp.add_argument("--sweep", action="append", default=[], metavar="KEY=V1,V2",
                     help="dotted config key and values; repeat for a grid (e.g. train.lr=1e-3,3e-2)")
     sp.add_argument("--name", default=None, help="sweep name (default: the config's name)")
-    sp.add_argument("--metric", default="combined", choices=METRICS, help="validation selection score")
+    sp.add_argument(
+        "--metric",
+        default="passkey",
+        choices=METRICS,
+        help="validation selection score (default: passkey@16k; combined = weighted NLL+passkey z-score)",
+    )
+    sp.add_argument(
+        "--nll-weight",
+        type=float,
+        default=0.25,
+        help="weight on z(-NLL) when --metric combined (default 0.25; use 0.5 for YaRN-grid equal mix)",
+    )
+    sp.add_argument(
+        "--passkey-weight",
+        type=float,
+        default=0.75,
+        help="weight on z(passkey@16k) when --metric combined (default 0.75)",
+    )
     sp.add_argument("--ppl-lengths", default="4096,8192,16384")
-    sp.add_argument("--ppl-max-sequences", type=int, default=50)
+    sp.add_argument("--ppl-max-sequences", type=int, default=50, help="PG-19 chunks per length (validation and test)")
+    sp.add_argument("--test-ppl-max-sequences", type=int, default=None,
+                    help="test PPL chunks per length if different (e.g. 500; test has 555 at 16k)")
     sp.add_argument("--passkey-n-per-cell", type=int, default=10, help="prompts per (length, depth)")
     sp.add_argument("--no-ruler", action="store_true", help="skip RULER test evaluation")
     sp.add_argument("--ruler-tasks", default=None, help="default: the 8 NIAH tasks")
     sp.add_argument("--ruler-lengths", default=None, help="default: 4096,8192,16384")
     sp.add_argument("--ruler-max-samples", type=int, default=None,
                     help="first N test samples per task and length (smoke runs only, not for results)")
-    sp.add_argument("--gpu-type", default=None, help="pin all GPU jobs to one type, e.g. A100 or L40S")
+    sp.add_argument("--gpu-type", default=None,
+                    help="pin all GPU jobs to one type, e.g. A100 or L40S (default: any type that fits)")
+    sp.add_argument("--gpu-memory", default=DEFAULT_GPU_MEMORY,
+                    help="minimum GPU memory per job (default 40G; full fine-tuning needs 48G)")
     sp.add_argument("--max-concurrent", type=int, default=None, help="max training tasks running at once")
     sp.add_argument("--train-hours", type=float, default=None,
                     help="wall time per variant (train + val); default 6, or 1 if nothing is trained")
     sp.add_argument("--test-hours", type=float, default=4.0, help="wall time for test PPL + passkey")
-    sp.add_argument("--ruler-hours", type=float, default=12.0, help="wall time per RULER length job")
+    sp.add_argument("--ruler-hours", type=float, default=12.0, help="wall time per RULER array task")
+    sp.add_argument("--ruler-max-batch-tokens", type=int, default=None,
+                    help="batched RULER decoding (e.g. 131072); default batch size 1. Check with "
+                         "`posext.eval.ruler compare` against batch-1 predictions first")
+    sp.add_argument("--ruler-max-new-tokens", type=int, default=None,
+                    help="override RULER's 128-token NIAH budget (protocol change; team decision)")
+    sp.add_argument("--ruler-split-tasks", action="store_true",
+                    help="one RULER job per length x task (24) instead of per length (3)")
+    sp.add_argument("--ruler-val", action="store_true",
+                    help="RULER validation split (2,400 samples) for every variant after training; "
+                         "implied by --metric ruler")
     sp.add_argument("--dry-run", action="store_true", help="print plan and qsub commands; submit nothing")
 
     sp = sub.add_parser("retest", help="queue test passkey with more prompts for each sweep's selected model")
@@ -838,6 +1033,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="v2 = standard prompt (default); v1 = original prompt")
     sp.add_argument("--hours", type=float, default=2.0, help="wall time per job")
     sp.add_argument("--gpu-type", default=None)
+    sp.add_argument("--gpu-memory", default=DEFAULT_GPU_MEMORY)
     sp.add_argument("--dry-run", action="store_true")
     sp = sub.add_parser("retest_stage", help="(job) test passkey with more prompts for one sweep")
     sp.add_argument("sweep_dir", type=Path)
@@ -849,7 +1045,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     sp.add_argument("--index", type=int, required=True, help="1-based ($SGE_TASK_ID)")
     sp = sub.add_parser("ruler", help="(job) RULER test at one length")
     sp.add_argument("sweep_dir", type=Path)
-    sp.add_argument("--index", type=int, required=True, help="1-based length index ($SGE_TASK_ID)")
+    sp.add_argument("--index", type=int, required=True, help="1-based RULER cell index ($SGE_TASK_ID)")
+    sp = sub.add_parser("ruler_depth", help="(re)write test_ruler_depth_<variant>.json for finished sweeps")
+    sp.add_argument("sweep_dirs", nargs="+", type=Path)
     for name in ("select", "test", "ruler_merge", "status"):
         sp = sub.add_parser(name)
         sp.add_argument("sweep_dir", type=Path)
@@ -876,6 +1074,14 @@ def main(argv: list[str] | None = None) -> None:
         stage_ruler(args.sweep_dir, args.index)
     elif args.cmd == "ruler_merge":
         stage_ruler_merge(args.sweep_dir)
+    elif args.cmd == "ruler_depth":
+        tok = None
+        for d in args.sweep_dirs:
+            res = write_ruler_depth(d, tokenizer=tok)
+            if res is not None and res["depth_unit"] == "tokens" and tok is None:
+                from transformers import AutoTokenizer
+
+                tok = AutoTokenizer.from_pretrained(res["tokenizer"])  # reuse for the next sweeps
     else:
         print(status(args.sweep_dir))
 

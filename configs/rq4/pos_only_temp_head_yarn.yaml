@@ -1,0 +1,47 @@
+# RQ4 control: same positional setup as lora_temp_head_yarn.yaml but no LoRA.
+# Compare against the LoRA run to measure how much of the gap adapters close.
+name: rq4_pos_only_temp_head_yarn
+seed: 0
+model: allenai/OLMo-2-0425-1B
+dtype: bfloat16
+attn_implementation: sdpa
+pos:
+  mode: learned_freq_temp
+  granularity: head
+  init_from_yarn: true
+  temp:
+    form: adascale
+    length_source: tokens
+data:
+  regime: long
+  split: train
+  seq_len: 16384
+  target_len: 16384
+  max_sequences: 500
+  max_chunks_per_book: 1
+  num_workers: 0
+train:
+  steps: 500
+  batch_size: 1
+  lr: 1.0e-2
+  weight_decay: 0.0
+  grad_clip: 1.0
+  clip_freq: 1.0
+  clip_temp: 1.0
+  logit_chunk_size: 2048
+  log_every: 10
+  save_every: 100
+lora:
+  enabled: false
+val:
+  every: 100
+  ppl_lengths: [4096, 16384]
+  ppl_max_sequences: 8
+  passkey_lengths: [16384]
+  passkey_depths: [0.0, 0.25, 0.5, 0.75, 1.0]
+  passkey_n_per_cell: 6
+output_dir: outputs/rq4_pos_only_temp_head_yarn
+wandb:
+  enabled: false
+  project: frozenrope
+  run_name: rq4_pos_only_temp_head_yarn

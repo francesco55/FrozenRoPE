@@ -106,6 +106,69 @@ Results: `results/ruler_<tag>_<split>.json` (score per task and length, averages
 where it stopped, so a job that hits its wall time can be resubmitted unchanged. Use
 `--max-samples N` for a quick check and `--tasks vt,...` for other RULER tasks.
 
+**RULER by depth (`posext/eval/ruler_depth.py`, CPU, no model).** Two distributions from saved
+predictions, for the single-answer NIAH tasks (`niah_single_*`, `niah_multikey_*`):
+1. accuracy by depth of the correct needle (10 bins, Wilson 95% intervals);
+2. what each wrong answer is: `distractor` (another needle's value; source depth, needle-order
+   offset), `query_key` / `needle_key` (repeats a key; multikey_3 has UUID keys),
+   `other_context`, `hallucinated` (right shape, not in the prompt), `no_value`. Distractor copies
+   are binned by source depth next to the bins expected if the model picked a distractor
+   uniformly at random (`source_uniform_expected`).
+
+Depth = first token of the needle / context length in tokens (RULER's preamble and question
+excluded); it matches RULER's own `token_position_answer` within 0.5 points. Predictions are joined
+to the data on `index` and must carry the data file's sha256.
+
+```bash
+uv run python -m posext.eval.ruler_depth analyze --pred-dir outputs/sweeps/<s>/ruler_test/<setting> \
+    --out results/sweeps/<s>/test_ruler_depth_<setting>.json [--samples-out <per-sample>.jsonl]
+uv run python -m posext.eval.ruler_depth compare results/sweeps/*/test_ruler_depth_*.json --length 16384
+uv run --with matplotlib python -m posext.eval.ruler_depth plot results/sweeps/*/test_ruler_depth_*.json --out depth.png
+uv run python -m posext.pipeline ruler_depth outputs/sweeps/*     # backfill finished sweeps
+```
+The pipeline's `ruler_merge` stage writes `test_ruler_depth_<setting>.json` automatically, and
+`pipeline status` shows it. ~50 s per model and length on one CPU (tokenizing the prompts).
+
+**Passkey by depth (`posext/eval/passkey_depth.py`, CPU, no model).** From the per-prompt details
+in `test_passkey_*.json`: accuracy by length x depth (Wilson 95% intervals), where the wrong answers
+fall, and what they are (`near_miss` = the key with a digit dropped/added/changed or a 2+-digit
+fragment of it, `other_number`, `filler` = repeated haystack text, `other_text`). Models with no
+wrong answers are listed but not analysed.
+
+```bash
+uv run python -m posext.eval.passkey_depth analyze results/sweeps/*/test_passkey_*.json --out-dir results/depth/passkey
+```
+
+**Faster RULER (opt-in).** Cost is decoding, not prefill: 128 greedy tokens per sample at
+batch size 1, and 67% of answers run to the cap. Measured on the 16 cached test runs, at
+batch size 1 one model's test split takes ~5.5 GPU-h.
+
+- `--max-batch-tokens N` (pipeline: `--ruler-max-batch-tokens N`): length-sorted, left-padded
+  batches of at most N prompt + new tokens (65536 = 4 x 16k / 8 x 8k / 16 x 4k; halves the
+  batch on OOM). Positions come from the attention mask, and AdaScale reads them instead of
+  token indices (identical without padding). The tokens are exactly batch-1's in fp32 for
+  every mode (tests). **Checked in bf16 on SCC (2026-12-02, jobs 9074796/97): same scores, no
+  speedup** (1,200 samples: 1,260 s at batch 1, 1,237 s at 65536; at 16k a batched sample is
+  slower), so it stays off. Two batch-1 runs of the same model share only ~57-61% identical
+  predictions in bf16 (scores within ~0.4 pts on 8-task averages), so compare scores, not
+  strings. To re-check another model:
+  `ruler run ... --max-batch-tokens 65536 --pred-dir outputs/ruler_batchcheck/<tag>` then
+  `ruler compare --ref outputs/sweeps/<sweep>/ruler_test/<variant> --new outputs/ruler_batchcheck/<tag>`
+  (exact-match rate and score delta per task).
+- `--max-new-tokens 64` (pipeline: `--ruler-max-new-tokens 64`): **departs from RULER's protocol;
+  team decision.** Re-scoring the cached predictions truncated to 64 tokens moves the 8-task
+  average by at most -0.6 pts (typically -0.1 to -0.2; always a loss, never a gain). Single
+  tasks move by up to -2.8. 32 tokens costs up to 18 pts on one task, and a newline stop up
+  to 20 pts (`niah_single_1`), so neither is used. The budget is recorded in the prediction
+  metadata, so files with different budgets are never mixed.
+- `--ruler-split-tasks` (pipeline): one array task per length x task (24) instead of per
+  length (3). Same GPU-hours (plus one model load each), shorter wall-clock when GPUs are free.
+- Prediction caches record a model fingerprint (hashes of `positional.safetensors` +
+  `positional_config.json` and of any other top-level `*.safetensors` of the run, i.e. RQ4's
+  LoRA / full fine-tuning weights; or base model + pos dict) and the token budget. A retrained run
+  under the same name is refused instead of silently resumed. Older files without a
+  fingerprint are accepted once with a warning.
+
 ### Overnight pipeline: sweep -> select on validation -> test (one call)
 
 Run on an SCC **login node**. It queues every job at once; each waits for the ones it needs
@@ -120,26 +183,24 @@ uv run python -m posext.pipeline status outputs/sweeps/<name>     # check progre
 
 | # | Job | Runs | Waits for |
 |---|---|---|---|
-| 1 | `train` (GPU array, one task per setting) | train (skipped for baselines), then PG-19 **validation** PPL and passkey (seed 0) | — |
+| 0 | `rulervalprep` (CPU) | generate RULER **validation** data; only with `--ruler-val` and if missing | — |
+| 1 | `train` (GPU array, one task per setting) | train (skipped for baselines), then PG-19 **validation** PPL and passkey (seed 0); with `--ruler-val`, RULER **validation** (2,400 samples) | (0) |
 | 2 | `rulerprep` (CPU) | generate RULER **test** data; only submitted if missing | — |
 | 3 | `select` (CPU) | rank settings on validation, write `selection.json` | 1 |
 | 4 | `test` (GPU) | PG-19 **test** PPL + passkey (seed 1), winner only | 3 |
 | 5 | `ruler` (GPU array, one task per length) | RULER **test** (8 NIAH tasks) at 4k / 8k / 16k in parallel, winner only | 3 (+ 2) |
 | 6 | `rulermerge` (CPU) | combine the lengths into one RULER result | 5 |
 
-- **Selection:** combined z-score of val NLL (mean next-token cross-entropy in nats; PPL = e^NLL)
-  at 16k and val passkey **at 16k** by default
-  (4k / 8k passkey is near 100% for most runs and diluted the score; sweeps submitted before
-  2026-11-30 keep the all-length passkey, as the YaRN grid does). `--metric ppl` or
-  `--metric passkey` to change. Test data is used only by the winner. Sweep hyperparameters, not seeds.
-  **Open decision:** how to weigh PPL against passkey when picking the variant to advance is
-  not settled; the combined z-score is the interim default. Its known limits: the winner depends
-  on which variants are in the sweep (z-scores are relative; with two variants it is a tie unless
-  one wins both, then lower NLL), z-scores ignore gap size (0.005 nats can weigh as much as 0.5
-  passkey), and 16k val passkey is 50 prompts (+-0.07 at 50%). One candidate: highest passkey@16k
-  among variants within delta nats of the best NLL@16k (e.g. 0.02), lower NLL on passkey gaps < 0.1.
-  `selection.json` stores NLL and passkey for every variant, so finished sweeps can be re-ranked
-  once the rule is chosen.
+- **Selection:** **val passkey at 16k** by default (`--metric passkey`). 4k / 8k passkey is near
+  100% for most runs and would dilute the score; sweeps submitted before 2026-11-30 keep
+  all-length passkey if their plan has no `passkey_length`. Alternatives: `--metric ppl` (val
+  NLL@16k), `--metric combined` (weighted z-score of NLL + passkey; `--nll-weight` /
+  `--passkey-weight`, default 0.25 / 0.75), or `--metric ruler` (RULER validation average at
+  16k; implies `--ruler-val`, which runs RULER's validation split on every setting after
+  training: `runs/<setting>/val_ruler.json`; ties go to lower NLL). The overnight experiment
+  plan (`scripts/scc/queue_experiment_plan.sh`) uses `--metric ruler`. Test data is used only
+  by the winner. Sweep hyperparameters, not seeds. `selection.json` stores NLL, passkey, and
+  RULER (when run) for every variant, so finished sweeps can be re-ranked.
 - **Validation during training** (`val:` in the learned RQ1 configs): every `val.every` = 100
   steps and at the last step, PG-19 validation NLL at 4k and 16k (8 sequences) and validation
   passkey at 16k (30 prompts), ~30 s per round at 16k. Each round goes to the log
@@ -154,7 +215,7 @@ uv run python -m posext.pipeline status outputs/sweeps/<name>     # check progre
   If you sweep `train.steps`, sweep `data.max_sequences` with it. `configs/rq1/followup/` are
   records of the earlier runs (100 chunks x 5 epochs, no `val:`) and were left unchanged.
 - **Where things go:** `outputs/sweeps/<name>/` (plan, generated configs, `runs/<setting>/`,
-  `selection.json`, `logs/`); test results in `results/sweeps/<name>/test_{ppl,passkey,ruler}_<setting>.json`.
+  `selection.json`, `logs/`); test results in `results/sweeps/<name>/test_{ppl,passkey,ruler,ruler_depth}_<setting>.json`.
 - **Safe to re-run:** the same command with the same `--name` resubmits and skips finished
   work (training resumes, RULER resumes). A different sweep under an existing name is refused.
   Sweeps submitted before 2026-11-30 count as different (the plan gained `selection.passkey_length`):
@@ -171,10 +232,41 @@ uv run python -m posext.pipeline status outputs/sweeps/<name>     # check progre
   re-runs test passkey (seed 1) on each sweep's selected model and writes
   `test_passkey_n50_<setting>.json` next to the original; sweeps still running wait for their
   selection. `status` shows the extra result.
-- **Options:** `--name`, `--gpu-type A100` (pin one GPU type for final numbers; SCC has few
-  A100s, so expect longer waits), `--max-concurrent N`, `--no-ruler`, `--train-hours` (6, or 1
-  for baselines), `--test-hours 4`, `--ruler-hours 12` (per length).
+- **Options:** `--name`, `--gpu-type A100` (optional pin; by default any Ampere+ GPU with
+  `--gpu-memory` (40G) or more, since GPU-hours are not a figure axis; full FT: `--gpu-memory 48G`), `--max-concurrent N`, `--no-ruler`, `--train-hours` (6, or 1
+  for baselines), `--test-hours 4`, `--ruler-hours 12` (per RULER array task),
+  `--ruler-max-batch-tokens`, `--ruler-max-new-tokens`, `--ruler-split-tasks` (see "Faster RULER"),
+  `--ruler-val`, `--test-ppl-max-sequences 500` (test PPL count, if different from validation's).
   All: `uv run python -m posext.pipeline submit --help`.
+- **Training cost:** `runs/<setting>/train_summary.json` has a `cost` block: GPU-hours of
+  optimizer steps over all resumes (validation rounds and loading excluded), steady-state s/step,
+  tokens seen, mode, regime, sequence / target length, trainable parameters, GPU name.
+
+**Experiment plan (all arms at once):** `scripts/scc/queue_experiment_plan.sh` queues every arm of
+`Documentation/1202ExperimentPlan.md` plus the baselines with one protocol (RULER validation
+selection, passkey 500 per length, test PPL 500 per length, in-training passkey at 16k only).
+Jobs are not pinned to a GPU type (`GPU_TYPE` optional); the arm list (YaRN vs PI, PosExt variants, learning rates) is left to the
+implementer and marked in the script. Then the table behind the figures:
+
+```bash
+bash scripts/scc/queue_experiment_plan.sh --dry-run
+uv run --with matplotlib python -m posext.tradeoff outputs/sweeps/xp_* --plot   # outputs/plots/tradeoff/
+```
+
+`posext.tradeoff` writes one row per arm: selected setting, trainable parameters, GPU-hours
+(selected run and whole sweep; other GPU types flagged), test RULER / passkey / PPL, and every
+RULER task at every length (`ruler:<task>@<L>`). The y axis is `--metric` (default `ruler@16384`;
+also `ruler_avg`, `passkey@16384`, `ruler:niah_multikey_2@16384`), or the mean over a task/length
+subset with `--tasks 'niah_single_*' --lengths 16384` (names or globs; omitted = all). The
+dashed line is the best score reached with at most that many trainable parameters. `--gpu-hours` adds a
+second panel against training GPU-hours. Use `--name`
+to keep several figures side by side.
+
+**Shared folder:** with the checkout in `/projectnb/cs599b1/projects/FrozenRoPE/FrozenRoPE`,
+`env.sh` takes code, data, RULER, nltk, the uv Python (and `hf_home/` if copied) from
+`/projectnb/cs599b1/projects/FrozenRoPE`; caches, wandb and tmp stay in `students/$USER`. Set
+`POSEXT_SHARED_ROOT` to override (empty = student layout). Hand-submitted `.qsub` jobs run in the
+checkout they were submitted from.
 
 **Training curves.** Loss and gradient norm from the training logs (W&B is off in SCC jobs);
 matplotlib comes from `uv run --with`, so it is not a project dependency:
@@ -185,10 +277,15 @@ uv run --with matplotlib python -m posext.plot_training logs/train_8576388.log .
 ```
 
 Writes `outputs/plots/<name>/`: `loss.png`, `grad_norm.png`, `compare.png` (each sweep's selected
-setting), `validation.png` + `val_curves.csv` (in-training validation NLL and 16k passkey vs step,
-when runs had `val.every` > 0), `curves.csv` and `summary.md` (final train loss, val PPL / passkey,
-selection, GPU, minutes).
-Run it on SCC, or copy the sweeps' `logs/` and JSON files locally first (no checkpoints needed).
+setting), `validation.png` + `val_curves.csv` (in-training val NLL = val loss, and passkey vs step),
+`train_val.png` (train loss + val NLL overlay), `test.png` (held-out test PPL / passkey bars when
+`results/sweeps/<name>/test_*.json` exist), `curves.csv` and `summary.md`.
+Run it on SCC, or copy the sweeps' `logs/` + `results/` JSON files locally first (no checkpoints needed).
+
+```bash
+# All RQ4 overnight sweeps once they finish:
+uv run --with matplotlib python -m posext.plot_training outputs/sweeps/rq4_* --name rq4
+```
 
 **Testing the pipeline before a real overnight run.** Each tier catches what the previous one can't:
 

@@ -1,5 +1,7 @@
 # RQ1 follow-up report: learning rate, initialization and granularity
 
+Living cross-RQ summary (incl. temp / PoSE / LoRA): [`findings.md`](findings.md).
+
 **Branch:** `feat/rq1-wo-temp-ruler`; RULER and 50-per-cell passkey on `feat/rq1-wo-temp-ruler`
 **Cluster:** BU SCC (training and PPL/passkey on A100, `scc-212`; RULER on mixed ≥40 GB GPUs)
 **Dates:** 2026-11-11 (training, validation and test evaluation); 2026-11-12 (RULER, passkey re-test)

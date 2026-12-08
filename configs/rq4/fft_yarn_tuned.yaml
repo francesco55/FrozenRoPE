@@ -1,0 +1,51 @@
+# RQ4: full backbone fine-tuning with grid-tuned YaRN (no LoRA, no learned ?).
+# Optimizer states for ~1B params need a 40GB+ GPU; snapshots off to save disk.
+#
+#   bash scripts/scc/pipeline.sh configs/rq4/fft_yarn_tuned.yaml --name rq4_fft_yarn \
+#     --sweep train.lr=1e-5,3e-5,1e-4 --metric passkey --no-ruler --train-hours 8
+name: rq4_fft_yarn_tuned
+seed: 0
+model: allenai/OLMo-2-0425-1B
+dtype: bfloat16
+attn_implementation: sdpa
+pos:
+  mode: yarn
+  yarn:
+    factor: 4.0
+    beta_fast: 64.0
+    beta_slow: 2.0
+    attention_factor: 1.2
+data:
+  regime: long
+  split: train
+  seq_len: 16384
+  target_len: 16384
+  max_sequences: 500
+  max_chunks_per_book: 1
+  num_workers: 0
+train:
+  steps: 500
+  batch_size: 1
+  lr: 1.0e-5          # backbone LR (only trainable group)
+  full_ft: true
+  weight_decay: 0.0
+  grad_clip: 1.0
+  clip_backbone: 1.0
+  logit_chunk_size: 2048
+  log_every: 10
+  save_every: 100
+lora:
+  enabled: false
+val:
+  every: 100
+  snapshots: false    # full.safetensors is ~2 GB; do not snapshot every round
+  ppl_lengths: [4096, 16384]
+  ppl_max_sequences: 8
+  passkey_lengths: [16384]
+  passkey_depths: [0.0, 0.25, 0.5, 0.75, 1.0]
+  passkey_n_per_cell: 6
+output_dir: outputs/rq4_fft_yarn_tuned
+wandb:
+  enabled: false
+  project: frozenrope
+  run_name: rq4_fft_yarn_tuned

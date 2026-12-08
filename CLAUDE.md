@@ -70,9 +70,41 @@ Branch `chore/skeleton-setup`. Update this list as steps land.
 - [x] 7. `posext/eval/ppl.py`, `passkey.py`, `shortctx.py` (lm-eval), `ruler.py`
   (`setup` / `prepare` / `run` / `score`; RULER's data + scoring, our inference; see notes).
   Shared loading + greedy generation: `posext/eval/common.py`. Tests: `tests/test_ruler.py`.
+  - RULER speedups (2026-12-02, opt-in, README "Faster RULER"): `--max-batch-tokens` (left-padded,
+    length-sorted batches; `greedy_generate_batch` switches AdaScale to `positions` during the
+    call, because `cache_position` counts pads; exact vs batch 1 in fp32 for every mode, tested).
+    bf16 check done (next bullet): accurate but not faster, so off. `--max-new-tokens` is a protocol change (team decision; 64
+    costs <= 0.6 pts on 8-task averages of cached runs). Prediction `.meta.json` now carries a
+    model fingerprint + token budget (older files accepted once). Pipeline:
+    `--ruler-max-batch-tokens`, `--ruler-max-new-tokens`, `--ruler-split-tasks` (length x task array).
+  - Batching checked in bf16 on SCC (2026-12-02, jobs 9074796/97): scores equal within noise, **no
+    speedup** (1,237 vs 1,260 s per 1,200 samples), so it stays off. bf16 greedy decoding is not
+    string-reproducible even at batch 1 (~57-61% identical predictions between runs): compare
+    RULER runs by score, never by exact predictions. Fingerprint hashes every top-level
+    `*.safetensors` of a run (RQ4 LoRA / full-FT weights), positional-only fingerprints unchanged.
+  - Handoff (2026-12-02, `Documentation/handoff.md`): pipeline `--ruler-val` (RULER validation,
+    2,400 samples, per variant in the variant job) + `--metric ruler` (val RULER avg @16k),
+    `--test-ppl-max-sequences`; `train_summary.json` `cost` block (GPU-hours over resumes,
+    steady s/step, tokens, mode, trainable params, GPU); `env.sh` `POSEXT_SHARED_ROOT` (auto in
+    `projects/FrozenRoPE/`), `.qsub` default root = submitting checkout;
+    `scripts/scc/queue_experiment_plan.sh` (all arms, arm list left to the implementer);
+    `posext/tradeoff.py` (retrieval vs trainable params / GPU-hours table + plot). Tests:
+    `test_pipeline.py`, `test_train.py`, `test_ruler.py`, `test_tradeoff.py`.
+  - RULER depth analysis (2026-12-03, `posext/eval/ruler_depth.py`, README "RULER by depth"):
+    accuracy by gold-needle depth (Wilson CIs) + wrong-answer kinds (distractor copy with source
+    depth / needle offset vs a uniform-random-distractor baseline, query/needle key repeats,
+    hallucinated, no value). Single-answer NIAH tasks only; depth in tokens within the context
+    (agrees with RULER's `token_position_answer` within 0.5 pts). Written by `ruler_merge` as
+    `test_ruler_depth_<v>.json`; backfill `pipeline ruler_depth <sweeps>`. Tests: `test_ruler_depth.py`.
+  - Passkey depth analysis (2026-12-03, `posext/eval/passkey_depth.py`, README "Passkey by depth"):
+    from saved `test_passkey_*.json` details, accuracy by length x depth (Wilson CIs), share of wrong
+    answers per cell, and wrong-answer kinds (near miss: dropped/added/substituted digit or key
+    fragment; other number; filler incl. broken filler; other text). All-correct models are skipped.
+    Not a pipeline stage. Tests: `test_passkey_depth.py`.
 - [x] 8. `posext/baselines/yarn_grid.py` (val PPL @16k + val passkey → combined z-score).
 - [x] 9. `scripts/scc/{train,eval,yarn_grid}.qsub` (placeholders) + README run instructions.
-  RQ4 stub: `posext/rq4.py`.
+  RQ4 LoRA: `posext/rq4.py` + `configs/rq4/` (peft on W_Q/W_K; `uv sync --extra lora`).
+  Full backbone FT still TODO.
   - Overnight pipeline: `scripts/scc/pipeline.sh <config> --sweep key=v1,v2` (`posext/pipeline.py`,
     `scripts/scc/sweep_stage.qsub`): train array -> val PPL/passkey -> select -> test PPL/passkey +
     RULER (array, one job per length) -> merge, chained with `-hold_jid`. Baselines (none/pi/yarn)
@@ -90,8 +122,8 @@ Branch `chore/skeleton-setup`. Update this list as steps land.
     DataLoader draws from the global RNG and would otherwise reshuffle training data (tested).
     Learned RQ1 configs are one epoch (`max_sequences` = `steps` = 500). Sweep selection ranks on
     passkey at 16k (`plan.selection.passkey_length`; older plans keep all-length passkey).
-    **Open team decision:** the exact PPL/passkey weighting for selection (README, Selection);
-    combined z-score is the interim default, don't treat it as settled.
+    **Selection default:** val passkey@16k (`--metric passkey`). Combined NLL+passkey z-score
+    remains available via `--metric combined` (weights still configurable).
     Why: val PPL did not predict 16k passkey in the RQ1 sweeps (best-NLL run: 0.14 at 16k; two
     runs 0.04 NLL apart: 0.10 vs 0.98), and repeating 100 chunks x5 showed no memorization.
     Tests: `tests/test_train.py`.
