@@ -1,0 +1,456 @@
+"""Per-head attention diagnostics: which heads look at the needle, and does the model use them?
+
+For each prompt (passkey or single-answer RULER NIAH) we append the gold answer (teacher forcing)
+and run one full forward pass. For the *answer rows* (the last prompt token and every answer token
+except the last, i.e. the rows that predict the answer tokens) we record, per layer and head:
+
+- `needle`:  attention mass on the needle tokens (the key line for passkey, the gold value for RULER)
+- `sink`:    mass on the first `--sink-tokens` tokens
+- `local`:   mass on the `--local-tokens` keys right before the query row
+- `entropy`: entropy of the attention row (nats); log(n_keys) is the uniform maximum
+- `argmax_needle`: share of answer rows whose most-attended key is a needle token
+
+averaged over the answer rows. Per sample we also store the greedy prediction (correct or not), the
+teacher-forced log-probability of the gold answer, and the rank of its first token, so "the heads
+find the needle but the answer is not produced" can be told apart from "nothing finds the needle".
+
+The rows are computed from the same rotated (and temperature-scaled) queries and keys the model
+uses: the attention function is wrapped for the duration of the call (`record_attention`), the
+model code is unchanged. Only the answer rows are materialized (H x rows x T), never T x T.
+
+Usage (GPU, one model per call; trained run or training-free mode, same flags as the other evals):
+    python -m posext.eval.head_attention run --run outputs/sweeps/<...>/<variant> \
+        --task passkey --lengths 16384 --n 50 --out outputs/head_attention/pos_only.json
+    python -m posext.eval.head_attention run --pos-mode none --task niah_single_1 --lengths 4096 ...
+    python -m posext.eval.head_attention summarize outputs/head_attention/*.json
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import math
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import torch
+from transformers import AutoTokenizer
+from transformers.modeling_utils import ALL_ATTENTION_FUNCTIONS
+
+from posext.eval.common import add_model_args, greedy_generate, load_eval_model, model_source
+
+logger = logging.getLogger("posext.eval.head_attention")
+
+STATS = ("needle", "sink", "local", "entropy", "argmax_needle")
+SINGLE_ANSWER_TASKS = (
+    "niah_single_1", "niah_single_2", "niah_single_3",
+    "niah_multikey_1", "niah_multikey_2", "niah_multikey_3",
+)
+
+
+@dataclass
+class Probe:
+    """One prompt with its needle span(s) and gold answer tokens."""
+
+    task: str
+    length: int
+    depth: float               # needle centre / prompt length
+    prompt_ids: list[int]
+    answer_ids: list[int]      # gold continuation (teacher forced)
+    needle_mask: list[bool]    # per prompt token
+    gold: str                  # what scoring looks for in the generation
+    index: int
+
+
+# ----------------------------------------------------------------------------------------
+# Recording attention rows.
+
+
+class _Recorder:
+    """Collects per-layer statistics of the selected query rows during one forward pass."""
+
+    def __init__(self, rows: torch.Tensor, needle: torch.Tensor, sink_tokens: int, local_tokens: int):
+        self.rows = rows                  # (R,) query indices
+        self.needle = needle              # (T,) bool
+        self.sink_tokens = sink_tokens
+        self.local_tokens = local_tokens
+        self.stats: dict[int, dict[str, torch.Tensor]] = {}  # layer -> stat -> (H,)
+        self.probs: dict[int, torch.Tensor] = {}             # layer -> (H, R, T), only if keep_probs
+        self.keep_probs = False
+
+    @torch.no_grad()
+    def __call__(self, layer: int, q: torch.Tensor, k: torch.Tensor, scaling: float) -> None:
+        # q, k: (1, H, T, D) rotated (+ temperature on q), exactly what the kernel receives.
+        if q.shape[0] != 1:
+            raise ValueError("head_attention records batch size 1 only")
+        qr = q[0, :, self.rows].float()                       # (H, R, D)
+        kk = k[0].float()                                     # (H, T, D)
+        if kk.shape[0] != qr.shape[0]:
+            raise ValueError("GQA not supported (OLMo-2-1B has none)")
+        T = kk.shape[1]
+        scores = torch.einsum("hrd,htd->hrt", qr, kk) * scaling
+        keys = torch.arange(T, device=q.device)
+        causal = keys[None, :] > self.rows[:, None]            # (R, T)
+        scores = scores.masked_fill(causal[None], float("-inf"))
+        p = torch.softmax(scores, dim=-1)                       # (H, R, T)
+        if self.keep_probs:
+            self.probs[layer] = p.cpu()
+        needle = self.needle.to(q.device)
+        sink = keys < self.sink_tokens
+        local = (keys[None, :] <= self.rows[:, None]) & (keys[None, :] > self.rows[:, None] - self.local_tokens)
+        ent = -(p * torch.log(p.clamp_min(1e-30))).sum(-1)       # (H, R)
+        top = p.argmax(-1)                                       # (H, R)
+        self.stats[layer] = {
+            "needle": (p * needle).sum(-1).mean(-1).cpu(),
+            "sink": (p * sink).sum(-1).mean(-1).cpu(),
+            "local": (p * local[None]).sum(-1).mean(-1).cpu(),
+            "entropy": ent.mean(-1).cpu(),
+            "argmax_needle": needle[top].float().mean(-1).cpu(),
+        }
+
+
+@contextmanager
+def record_attention(model, recorder: _Recorder) -> Iterator[None]:
+    """Wrap the model's attention function so every layer reports its rows to `recorder`.
+
+    Overrides the registry entry for the model's backend (looked up per call by the attention
+    layer; for eager, the module-level function), so the model code is untouched, masks are
+    built as usual, and the original function still produces the output.
+    """
+    from posext.models import olmo2_posext
+
+    impl = model.config._attn_implementation
+    if impl == "eager":  # the layer calls the module-level function directly
+        original = olmo2_posext.eager_attention_forward
+    else:
+        original = ALL_ATTENTION_FUNCTIONS[impl]
+
+    def wrapped(module, query, key, value, attention_mask, *args, **kwargs):
+        recorder(module.layer_idx, query, key, kwargs.get("scaling", module.scaling))
+        return original(module, query, key, value, attention_mask, *args, **kwargs)
+
+    local = ALL_ATTENTION_FUNCTIONS._local_mapping
+    had, prev = impl in local, local.get(impl)
+    try:
+        if impl == "eager":
+            olmo2_posext.eager_attention_forward = wrapped
+        else:
+            local[impl] = wrapped
+        yield
+    finally:
+        if impl == "eager":
+            olmo2_posext.eager_attention_forward = original
+        elif had:
+            local[impl] = prev
+        else:
+            local.pop(impl, None)
+
+
+def _base(model):
+    """Unwrap a peft model (RQ4 LoRA runs) to the Olmo2PosExtForCausalLM."""
+    return model.get_base_model() if hasattr(model, "get_base_model") else model
+
+
+@torch.no_grad()
+def probe_heads(
+    model, probe: Probe, *, sink_tokens: int = 4, local_tokens: int = 64, keep_probs: bool = False
+) -> dict[str, Any]:
+    """One teacher-forced forward pass; per-head stats (L x H lists) + gold-answer likelihood."""
+    base = _base(model)
+    device = next(base.parameters()).device
+    ids = probe.prompt_ids + probe.answer_ids
+    T, P = len(ids), len(probe.prompt_ids)
+    rows = torch.arange(P - 1, T - 1, device=device)          # rows predicting the answer tokens
+    needle = torch.tensor(probe.needle_mask + [False] * len(probe.answer_ids), device=device)
+    rec = _Recorder(rows, needle, sink_tokens, local_tokens)
+    rec.keep_probs = keep_probs
+    x = torch.tensor([ids], device=device)
+    with record_attention(base, rec):
+        hidden = base.model(
+            input_ids=x,
+            attention_mask=torch.ones_like(x),
+            position_ids=torch.arange(T, device=device)[None],
+            use_cache=False,
+        ).last_hidden_state
+    logits = base.lm_head(hidden[0, rows]).float()            # (R, V)
+    logp = torch.log_softmax(logits, -1)
+    gold = torch.tensor(probe.answer_ids, device=device)
+    tok_lp = logp.gather(-1, gold[:, None])[:, 0]
+    first_rank = int((logp[0] > logp[0, gold[0]]).sum().item())
+    n_layers = len(rec.stats)
+    out = {
+        "gold_logprob": float(tok_lp.sum()),
+        "gold_first_logprob": float(tok_lp[0]),
+        "gold_first_rank": first_rank,
+        "heads": {s: [rec.stats[layer][s].tolist() for layer in range(n_layers)] for s in STATS},
+    }
+    if keep_probs:
+        out["_probs"] = rec.probs
+    return out
+
+
+# ----------------------------------------------------------------------------------------
+# Building probes.
+
+
+def _find_sub(seq: list[int], sub: list[int]) -> int:
+    for i in range(len(seq) - len(sub) + 1):
+        if seq[i : i + len(sub)] == sub:
+            return i
+    return -1
+
+
+def passkey_probes(tokenizer, lengths: tuple[int, ...], depths: tuple[float, ...], n_per_cell: int, seed: int) -> list[Probe]:
+    """v2 passkey prompts; the needle is the whole key line (as built by `_standard_prompts`)."""
+    from posext.eval.passkey import STANDARD_KEY, generate_passkey_prompts
+
+    probes = []
+    for i, p in enumerate(generate_passkey_prompts(
+        tokenizer, lengths=lengths, depths=depths, n_per_cell=n_per_cell, seed=seed, prompt_version="v2"
+    )):
+        key_ids = tokenizer("\n" + STANDARD_KEY.format(key=p.key) + "\n", add_special_tokens=False)["input_ids"]
+        start = _find_sub(p.input_ids, key_ids)
+        if start < 0:
+            raise RuntimeError("key line not found in passkey prompt")
+        mask = [start <= j < start + len(key_ids) for j in range(len(p.input_ids))]
+        answer = tokenizer(" " + p.key, add_special_tokens=False)["input_ids"]
+        centre = (start + len(key_ids) / 2) / len(p.input_ids)
+        probes.append(Probe("passkey", p.length, centre, list(p.input_ids), answer, mask, p.key, i))
+    return probes
+
+
+def ruler_probe(tokenizer, row: dict[str, Any], task: str, length: int) -> Probe | None:
+    """A single-answer RULER sample; the needle is every occurrence of the gold value in the input.
+
+    Tokenized exactly as `ruler.run_ruler` does (`input + answer_prefix`, default special tokens).
+    Returns None if the value does not occur in the input text (should not happen for NIAH).
+    """
+    if len(row["outputs"]) != 1:
+        return None
+    gold = row["outputs"][0]
+    text = row["input"] + row.get("answer_prefix", "")
+    enc = tokenizer(text, return_offsets_mapping=True)
+    spans, start = [], row["input"].find(gold)
+    while start >= 0:
+        spans.append((start, start + len(gold)))
+        start = row["input"].find(gold, start + 1)
+    if not spans:
+        return None
+    mask = [any(a < e and b > s for s, e in spans) and b > a for a, b in enc["offset_mapping"]]
+    idx = [j for j, m in enumerate(mask) if m]
+    answer = tokenizer(" " + gold, add_special_tokens=False)["input_ids"]
+    n = len(enc["input_ids"])
+    depth = (sum(idx) / len(idx)) / n
+    return Probe(task, length, depth, list(enc["input_ids"]), answer, mask, gold, int(row["index"]))
+
+
+def ruler_probes(tokenizer, tasks: tuple[str, ...], lengths: tuple[int, ...], n: int, split: str) -> list[Probe]:
+    from posext.eval.ruler import default_data_root, load_ruler_data
+
+    root = default_data_root(tokenizer.name_or_path)
+    probes = []
+    for L in lengths:
+        for task in tasks:
+            rows, _ = load_ruler_data(root, task, L, split)
+            for row in rows[:n]:
+                p = ruler_probe(tokenizer, row, task, L)
+                if p is not None:
+                    probes.append(p)
+    return probes
+
+
+# ----------------------------------------------------------------------------------------
+# Interventions (causal tests): silence heads, or reset some layers' positional parameters.
+
+
+def parse_heads(spec: str) -> list[tuple[int, int]]:
+    """'L12H4,L11H2' -> [(12, 4), (11, 2)]."""
+    out = []
+    for item in filter(None, (x.strip() for x in spec.split(","))):
+        layer, head = item.upper().lstrip("L").split("H")
+        out.append((int(layer), int(head)))
+    return out
+
+
+def knockout_heads(model, heads: list[tuple[int, int]]) -> list[Any]:
+    """Zero the chosen heads' outputs (their slice of o_proj's input). Returns the hook handles."""
+    base = _base(model)
+    layers = base.model.layers
+    by_layer: dict[int, list[int]] = {}
+    for layer, head in heads:
+        by_layer.setdefault(layer, []).append(head)
+    handles = []
+    for layer, hs in by_layer.items():
+        attn = layers[layer].self_attn
+        d = attn.head_dim
+
+        def pre(_module, inputs, hs=hs, d=d):
+            x = inputs[0].clone()
+            for h in hs:
+                x[..., h * d : (h + 1) * d] = 0
+            return (x, *inputs[1:])
+
+        handles.append(attn.o_proj.register_forward_pre_hook(pre))
+    return handles
+
+
+@torch.no_grad()
+def reset_positional_layers(model, layers: list[int]) -> None:
+    """Put the chosen layers' learned positional parameters back to their initial values.
+
+    For a run trained from `init_from_yarn` that is YaRN (frequencies + attention scaling), so
+    those layers behave exactly like `yarn` mode while the other layers keep what was learned.
+    Only per-layer/per-head parameters can be reset per layer.
+    """
+    pe = _base(model).model.posext
+    fresh = {k: v.detach().clone() for k, v in pe.named_parameters()}
+    saved = {k: v.detach().clone() for k, v in pe.named_parameters()}
+    pe.reset_parameters()
+    for k, v in pe.named_parameters():
+        fresh[k] = v.detach().clone()
+        v.copy_(saved[k])
+    for k, v in pe.named_parameters():
+        if v.shape[0] != pe.n_layers:
+            raise ValueError(f"posext.{k} is not per layer (shape {tuple(v.shape)}); cannot reset by layer")
+        for layer in layers:
+            v[layer] = fresh[k][layer]
+
+
+# ----------------------------------------------------------------------------------------
+# Run + summarize.
+
+
+def run(args: argparse.Namespace) -> dict[str, Any]:
+    model = load_eval_model(args)
+    knocked = parse_heads(args.knockout) if args.knockout else []
+    if knocked:
+        knockout_heads(model, knocked)
+        logger.info("knocked out %s", args.knockout)
+    reset = [int(x) for x in args.reset_pos_layers.split(",")] if args.reset_pos_layers else []
+    if reset:
+        reset_positional_layers(model, reset)
+        logger.info("positional parameters of layers %s reset to init", reset)
+    if args.run is None and args.attn != "sdpa":
+        logger.warning("attn=%s", args.attn)
+    tok = AutoTokenizer.from_pretrained(args.model)
+    lengths = tuple(args.lengths)
+    if args.task == "passkey":
+        probes = passkey_probes(tok, lengths, tuple(args.depths), args.n_per_cell, args.seed)
+    else:
+        tasks = SINGLE_ANSWER_TASKS if args.task == "ruler" else tuple(args.task.split(","))
+        probes = ruler_probes(tok, tasks, lengths, args.n, args.split)
+    logger.info("%d probes", len(probes))
+    samples = []
+    for i, p in enumerate(probes):
+        gen = greedy_generate(model, p.prompt_ids, max_new_tokens=args.max_new_tokens, pad_token_id=tok.eos_token_id)
+        text = tok.decode(gen, skip_special_tokens=True)
+        stats = probe_heads(model, p, sink_tokens=args.sink_tokens, local_tokens=args.local_tokens)
+        samples.append({
+            "task": p.task, "length": p.length, "depth": p.depth, "index": p.index,
+            "prompt_tokens": len(p.prompt_ids), "needle_tokens": sum(p.needle_mask),
+            "gold": p.gold, "generation": text, "correct": p.gold in text, **stats,
+        })
+        if (i + 1) % 10 == 0:
+            acc = sum(s["correct"] for s in samples) / len(samples)
+            logger.info("%d/%d done, acc %.2f", i + 1, len(probes), acc)
+    return {
+        "model": model_source(args),
+        "knockout": args.knockout,
+        "reset_pos_layers": args.reset_pos_layers,
+        "task": args.task,
+        "split": args.split,
+        "seed": args.seed,
+        "sink_tokens": args.sink_tokens,
+        "local_tokens": args.local_tokens,
+        "samples": samples,
+        "summary": summarize_samples(samples),
+    }
+
+
+def _mean(mats: list[list[list[float]]]) -> list[list[float]]:
+    t = torch.tensor(mats)
+    return t.mean(0).tolist()
+
+
+def summarize_samples(samples: list[dict[str, Any]], top_k: int = 10) -> dict[str, Any]:
+    """Per (task, length): accuracy, mean head maps (all / correct / wrong), top needle heads."""
+    groups: dict[tuple[str, int], list[dict[str, Any]]] = {}
+    for s in samples:
+        groups.setdefault((s["task"], s["length"]), []).append(s)
+    out = {}
+    for (task, L), ss in sorted(groups.items()):
+        entry: dict[str, Any] = {"n": len(ss), "accuracy": sum(s["correct"] for s in ss) / len(ss)}
+        for name, sub in (("all", ss), ("correct", [s for s in ss if s["correct"]]),
+                          ("wrong", [s for s in ss if not s["correct"]])):
+            if sub:
+                entry[name] = {st: _mean([s["heads"][st] for s in sub]) for st in STATS}
+                entry[name]["gold_first_rank_median"] = float(
+                    torch.tensor([s["gold_first_rank"] for s in sub]).float().median())
+                entry[name]["gold_logprob_mean"] = sum(s["gold_logprob"] for s in sub) / len(sub)
+        needle = torch.tensor(entry["all"]["needle"])
+        vals, flat = needle.flatten().topk(min(top_k, needle.numel()))
+        H = needle.shape[1]
+        entry["top_needle_heads"] = [
+            {"layer": int(f) // H, "head": int(f) % H, "needle": float(v)} for v, f in zip(vals, flat)
+        ]
+        entry["uniform_entropy"] = math.log(sum(s["prompt_tokens"] for s in ss) / len(ss))
+        out[f"{task}@{L}"] = entry
+    return out
+
+
+def _print_summary(name: str, result: dict[str, Any]) -> None:
+    print(f"\n== {name}")
+    for key, e in result["summary"].items():
+        a = e["all"]
+        needle = torch.tensor(a["needle"])
+        print(f"{key}: n={e['n']} acc={e['accuracy']:.2f}  max-head needle={needle.max():.3f}  "
+              f"mean entropy={torch.tensor(a['entropy']).mean():.2f} (uniform {e['uniform_entropy']:.2f})  "
+              f"gold rank median={a['gold_first_rank_median']:.0f}")
+        top = ", ".join(f"L{h['layer']}H{h['head']}={h['needle']:.2f}" for h in e["top_needle_heads"][:5])
+        print(f"   top needle heads: {top}")
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run")
+    add_model_args(r)
+    r.add_argument("--task", default="passkey",
+                   help="passkey | ruler (6 single-answer NIAH tasks) | comma list of RULER tasks")
+    r.add_argument("--lengths", type=int, nargs="+", default=[16384])
+    r.add_argument("--depths", type=float, nargs="+", default=[0.0, 0.25, 0.5, 0.75, 1.0])
+    r.add_argument("--n-per-cell", type=int, default=10, help="passkey prompts per (length, depth)")
+    r.add_argument("--n", type=int, default=50, help="RULER samples per (length, task)")
+    r.add_argument("--split", default="validation", choices=["validation", "test"])
+    r.add_argument("--seed", type=int, default=7, help="passkey seed (not the val/test eval seeds)")
+    r.add_argument("--max-new-tokens", type=int, default=16)
+    r.add_argument("--sink-tokens", type=int, default=4)
+    r.add_argument("--local-tokens", type=int, default=64)
+    r.add_argument("--knockout", default="", help="heads to silence, e.g. L12H4,L11H2")
+    r.add_argument("--reset-pos-layers", default="",
+                   help="layers whose positional params go back to init (YaRN for YaRN-init runs), e.g. 11,12,13")
+    r.add_argument("--out", type=Path, required=True)
+    s = sub.add_parser("summarize")
+    s.add_argument("files", type=Path, nargs="+")
+    return p.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    args = parse_args(argv)
+    if args.cmd == "run":
+        result = run(args)
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps(result))
+        _print_summary(str(args.out), result)
+    else:
+        for f in args.files:
+            _print_summary(str(f), json.loads(f.read_text()))
+
+
+if __name__ == "__main__":
+    main()

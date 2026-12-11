@@ -1,0 +1,132 @@
+"""Tests for posext/eval/head_attention.py (tiny model, CPU)."""
+
+from __future__ import annotations
+
+import torch
+
+from posext.eval import head_attention as ha
+from tests.conftest import make_posext, random_ids
+
+
+def _probe(T=40, ans=3, needle=(10, 13)):
+    ids = random_ids(1, T + ans)[0].tolist()
+    mask = [needle[0] <= j < needle[1] for j in range(T)]
+    return ha.Probe("passkey", T, 0.3, ids[:T], ids[T:], mask, "x", 0)
+
+
+def _reference_rows(model, probe):
+    ids = torch.tensor([probe.prompt_ids + probe.answer_ids])
+    out = model(input_ids=ids, attention_mask=torch.ones_like(ids), output_attentions=True)
+    P, T = len(probe.prompt_ids), ids.shape[1]
+    return [a[0, :, P - 1 : T - 1].float() for a in out.attentions]
+
+
+def test_rows_match_eager_attention():
+    model = make_posext({"mode": "learned_freq_temp", "granularity": "head", "temp": {"form": "constant"}})
+    with torch.no_grad():  # non-identity params: temperature and frequencies matter
+        for p in model.model.posext.parameters():
+            p.normal_(0, 0.3)
+    probe = _probe()
+    res = ha.probe_heads(model, probe, keep_probs=True)
+    ref = _reference_rows(model, probe)
+    for layer, r in enumerate(ref):
+        torch.testing.assert_close(res["_probs"][layer], r, atol=1e-5, rtol=1e-4)
+        needle = torch.tensor(probe.needle_mask + [False] * len(probe.answer_ids))
+        expect = (r * needle).sum(-1).mean(-1)
+        torch.testing.assert_close(torch.tensor(res["heads"]["needle"][layer]), expect, atol=1e-5, rtol=1e-4)
+
+
+def test_stats_shapes_and_ranges():
+    model = make_posext({})
+    res = ha.probe_heads(model, _probe(), sink_tokens=2, local_tokens=5)
+    for st in ha.STATS:
+        m = torch.tensor(res["heads"][st])
+        assert m.shape == (3, 4)
+        if st != "entropy":
+            assert ((m >= 0) & (m <= 1 + 1e-6)).all()
+    assert res["gold_first_rank"] >= 0 and res["gold_logprob"] < 0
+
+
+def test_recording_does_not_change_output_or_leak():
+    model = make_posext({})
+    ids = random_ids(1, 30)
+    before = model(input_ids=ids).logits
+    ha.probe_heads(model, _probe())
+    from posext.models import olmo2_posext
+
+    assert olmo2_posext.eager_attention_forward.__name__ == "eager_attention_forward"
+    torch.testing.assert_close(model(input_ids=ids).logits, before)
+
+
+def test_sdpa_backend_recorded_and_restored():
+    from transformers.modeling_utils import ALL_ATTENTION_FUNCTIONS
+
+    model = make_posext({}, attn_implementation="sdpa")
+    res = ha.probe_heads(model, _probe())
+    assert len(res["heads"]["needle"]) == 3
+    assert "sdpa" not in ALL_ATTENTION_FUNCTIONS._local_mapping
+
+
+def test_summary_and_top_heads():
+    model = make_posext({})
+    s = ha.probe_heads(model, _probe())
+    samples = [{**s, "task": "passkey", "length": 40, "correct": c, "prompt_tokens": 40} for c in (True, False)]
+    out = ha.summarize_samples(samples, top_k=3)["passkey@40"]
+    assert out["accuracy"] == 0.5 and len(out["top_needle_heads"]) == 3
+    assert {"all", "correct", "wrong"} <= out.keys()
+
+
+class _Tok:
+    """Character-level fake tokenizer with offsets."""
+
+    name_or_path = "fake"
+
+    def __call__(self, text, return_offsets_mapping=False, add_special_tokens=True):
+        ids = [ord(c) % 256 for c in text]
+        out = {"input_ids": ids}
+        if return_offsets_mapping:
+            out["offset_mapping"] = [(i, i + 1) for i in range(len(text))]
+        return out
+
+
+def test_ruler_probe_marks_gold_value():
+    row = {"index": 3, "input": "aaa The magic number is: 4242. bbb", "answer_prefix": " Answer:", "outputs": ["4242"]}
+    p = ha.ruler_probe(_Tok(), row, "niah_single_1", 4096)
+    marked = "".join(c for c, m in zip(row["input"], p.needle_mask) if m)
+    assert marked == "4242" and p.answer_ids == _Tok()(" 4242")["input_ids"]
+    assert ha.ruler_probe(_Tok(), {**row, "outputs": ["a", "b"]}, "t", 1) is None
+
+
+def test_parse_heads():
+    assert ha.parse_heads("L12H4, l1h0,") == [(12, 4), (1, 0)]
+
+
+def test_knockout_equals_zeroed_o_proj_columns():
+    model = make_posext({})
+    ids = random_ids(1, 20)
+    ref = make_posext({}, state_dict=model.state_dict())
+    d = ref.model.layers[1].self_attn.head_dim
+    with torch.no_grad():
+        ref.model.layers[1].self_attn.o_proj.weight[:, 2 * d : 3 * d] = 0
+    handles = ha.knockout_heads(model, [(1, 2)])
+    torch.testing.assert_close(model(input_ids=ids).logits, ref(input_ids=ids).logits)
+    for h in handles:
+        h.remove()
+    assert not torch.allclose(model(input_ids=ids).logits, ref(input_ids=ids).logits)
+
+
+def test_reset_positional_layers():
+    pos = {"mode": "learned_freq_temp", "granularity": "head", "init_from_yarn": True,
+           "yarn": {"factor": 4.0}, "temp": {"form": "adascale"}}
+    model = make_posext(pos)
+    pe = model.model.posext
+    init = {k: v.detach().clone() for k, v in pe.named_parameters()}
+    with torch.no_grad():
+        for p in pe.parameters():
+            p.add_(0.5)
+    trained = {k: v.detach().clone() for k, v in pe.named_parameters()}
+    ha.reset_positional_layers(model, [1])
+    for k, v in pe.named_parameters():
+        torch.testing.assert_close(v[1], init[k][1])
+        torch.testing.assert_close(v[0], trained[k][0])
+        torch.testing.assert_close(v[2], trained[k][2])

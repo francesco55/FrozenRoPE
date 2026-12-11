@@ -174,3 +174,35 @@ def test_lora_all_linear_targets() -> None:
     assert any("v_proj" in n and "lora_" in n for n in trainable)
     assert any("down_proj" in n and "lora_" in n for n in trainable)
     assert all(is_lora(n) for n in trainable)  # pi has no posext params
+
+
+def test_lora_layers_restricts_adapters(tmp_path: Path) -> None:
+    pos = {"mode": "learned_freq_temp", "granularity": "shared", "temp": {"form": "constant"}}
+    model = make_posext(pos)
+    settings = LoraSettings(enabled=True, r=4, alpha=8, target_modules=["q_proj", "k_proj"], layers=[2, 1, 2])
+    assert settings.layers == [1, 2]
+    apply_lora(model, settings)
+    lora_names = [n for n, _ in model.named_parameters() if is_lora(n)]
+    layers = {int(n.split("layers.")[1].split(".")[0]) for n in lora_names}
+    assert layers == {1, 2}
+    with torch.no_grad():
+        for n, p in model.named_parameters():
+            if is_lora(n):
+                p.add_(0.1)
+    save_lora(model, tmp_path, settings)
+    loaded = make_posext(pos)
+    load_lora(loaded, tmp_path)
+    got = {n for n, _ in loaded.named_parameters() if is_lora(n)}
+    assert got == set(lora_names)
+    for n in lora_names:
+        assert torch.equal(dict(loaded.named_parameters())[n], dict(model.named_parameters())[n])
+    with pytest.raises(ValueError, match="lora.layers"):
+        LoraSettings(layers=[])
+
+
+def test_head_attention_lora_layer_configs_load() -> None:
+    root = Path(__file__).resolve().parents[1]
+    for tag, layers in (("11_13", [11, 12, 13]), ("8_13", [8, 9, 10, 11, 12, 13])):
+        cfg = load_config(root / f"configs/rq4/lora_qk_L{tag}_temp_head_yarn.yaml")
+        assert cfg.lora.layers == layers and cfg.lora.lr == 3e-4 and cfg.train.lr == 3e-3
+        assert cfg.pos["yarn"]["attention_factor"] == 1.2

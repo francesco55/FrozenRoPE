@@ -1,0 +1,55 @@
+#!/bin/bash -l
+#$ -P cs599b1
+#$ -N head_attn
+#$ -l h_rt=6:00:00
+#$ -l gpus=1
+#$ -l gpu_c=8.0
+# gpu_c=8.0 (Ampere+): bf16 and flash attention. Any >=40 GB card qualifies (A100, A40, A6000, L40S, H200...).
+# GPU type is not pinned (GPU-hours are not a figure axis); add -l gpu_type=<type> only if needed.
+#$ -l gpu_memory=40G
+#$ -pe omp 8
+#$ -j y
+#$ -o logs/head_attn_$JOB_ID.log
+
+set -euo pipefail
+
+# Default: the checkout this job was submitted from (SGE sets SGE_O_WORKDIR), else your student folder.
+if [[ -z "${POSEXT_ROOT:-}" && -f "${SGE_O_WORKDIR:-}/scripts/scc/env.sh" ]]; then
+  POSEXT_ROOT="$SGE_O_WORKDIR"
+fi
+POSEXT_ROOT="${POSEXT_ROOT:-/projectnb/cs599b1/students/${USER:-$(id -un)}/FrozenRoPE}"
+cd "$POSEXT_ROOT"
+# shellcheck disable=SC1091
+source "${POSEXT_ROOT}/scripts/scc/env.sh"
+if command -v uv >/dev/null 2>&1; then
+  PY=(uv run python)
+elif [[ -x "${UV_PROJECT_ENVIRONMENT}/bin/python" ]]; then
+  PY=("${UV_PROJECT_ENVIRONMENT}/bin/python")
+else
+  echo "No uv and no venv at $UV_PROJECT_ENVIRONMENT — run scripts/scc/setup.sh first" >&2
+  exit 1
+fi
+
+# Per-head attention diagnostics (posext/eval/head_attention.py) for 4 models:
+# stock, tuned YaRN, pos-only (xpt3) and LoRA Q/K + pos (xpt3). Inference only.
+# Usage: qsub scripts/scc/head_attention.qsub   (optional -v SWEEPS=<dir>,OUT=<dir>,NAMES="a b")
+# RULER uses 48 new tokens: single_3/multikey_3 answers are UUIDs (16 tokens cut them off).
+SWEEPS="${SWEEPS:-/projectnb/cs599b1/projects/FrozenRoPE/FrozenRoPE/outputs/sweeps}"
+OUT="${OUT:-outputs/head_attention}"
+YARN=(--pos-mode yarn --factor 4.0 --beta-fast 64.0 --beta-slow 2.0 --attention-factor 1.2)
+declare -A MODELS=(
+  [stock]="--pos-mode none"
+  [yarn_tuned]="${YARN[*]}"
+  [pos_only]="--run $SWEEPS/xpt3_pos_only/runs/rq4_pos_only_temp_head_yarn__lr3e-3"
+  [lora_qk_pos]="--run $SWEEPS/xpt3_lora_qk_pos/runs/rq4_lora_temp_head_yarn__lr3e-4"
+)
+# NAMES picks a subset, e.g. -v NAMES="pos_only lora_qk_pos"
+for name in ${NAMES:-stock yarn_tuned pos_only lora_qk_pos}; do
+  # shellcheck disable=SC2086
+  "${PY[@]}" -m posext.eval.head_attention run ${MODELS[$name]} --device cuda \
+    --task passkey --lengths 4096 16384 --n-per-cell 10 --out "$OUT/${name}_passkey.json"
+  # shellcheck disable=SC2086
+  "${PY[@]}" -m posext.eval.head_attention run ${MODELS[$name]} --device cuda \
+    --task ruler --lengths 4096 16384 --n 25 --split validation --max-new-tokens 48 --out "$OUT/${name}_ruler.json"
+done
+"${PY[@]}" -m posext.eval.head_attention summarize "$OUT"/*.json

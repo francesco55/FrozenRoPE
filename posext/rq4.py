@@ -44,6 +44,7 @@ class LoraSettings:
     target_modules: list[str] = field(default_factory=lambda: list(DEFAULT_TARGETS))
     lr: float | None = None  # None -> train.lr (set a smaller value in RQ4 configs)
     clip: float | None = None  # per-group grad clip for LoRA params; None -> with global clip
+    layers: list[int] | None = None  # decoder layers to adapt (peft layers_to_transform); None -> all
 
     def __post_init__(self) -> None:
         """Validate ranges."""
@@ -56,6 +57,10 @@ class LoraSettings:
         if not self.target_modules:
             raise ValueError("lora.target_modules must be non-empty")
         self.target_modules = [str(m) for m in self.target_modules]
+        if self.layers is not None:
+            if not self.layers or any(int(x) < 0 for x in self.layers):
+                raise ValueError(f"lora.layers must be a non-empty list of layer indices >= 0, got {self.layers}")
+            self.layers = sorted({int(x) for x in self.layers})
 
 
 def is_lora_param(name: str) -> bool:
@@ -98,14 +103,16 @@ def apply_lora(model: torch.nn.Module, settings: LoraSettings) -> torch.nn.Modul
         target_modules=list(settings.target_modules),
         bias="none",
         task_type="CAUSAL_LM",
+        **({"layers_to_transform": list(settings.layers), "layers_pattern": "layers"} if settings.layers else {}),
     )
     inject_adapter_in_model(config, model)
     n_lora = sum(p.numel() for n, p in model.named_parameters() if is_lora_param(n))
     logger.info(
-        "Injected LoRA r=%d alpha=%d on %s (%s adapter params)",
+        "Injected LoRA r=%d alpha=%d on %s, layers %s (%s adapter params)",
         settings.r,
         settings.alpha,
         settings.target_modules,
+        settings.layers or "all",
         f"{n_lora:,}",
     )
     return model

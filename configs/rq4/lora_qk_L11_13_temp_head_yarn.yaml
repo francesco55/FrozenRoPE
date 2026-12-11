@@ -1,0 +1,62 @@
+# Head-attention follow-up (Documentation/head_attention_analysis.md): LoRA on W_Q/W_K of layers 11–13 (the 5 late heads pos-only loses) only,
+# trained jointly with per-head freq+temp from tuned YaRN. Same recipe as the selected xpt3 LoRA QK + pos run
+# (xpt3_lora_qk_pos / rq4_lora_temp_head_yarn__lr3e-4) except lora.layers, so passkey@16k is directly comparable.
+#
+#   qsub -v $MYENV,CONFIG=configs/rq4/lora_qk_L11_13_temp_head_yarn.yaml scripts/scc/train.qsub
+name: rq4_lora_qk_L11_13_temp_head_yarn
+seed: 0
+model: allenai/OLMo-2-0425-1B
+dtype: bfloat16
+attn_implementation: sdpa
+pos:
+  mode: learned_freq_temp
+  granularity: head
+  init_from_yarn: true
+  temp:
+    form: adascale
+    length_source: tokens
+  yarn:
+    factor: 4.0
+    beta_fast: 64.0
+    beta_slow: 2.0
+    attention_factor: 1.2
+data:
+  regime: long
+  split: train
+  seq_len: 16384
+  target_len: 16384
+  max_sequences: 500  # = steps: one epoch
+  max_chunks_per_book: 1
+  num_workers: 0
+train:
+  steps: 500
+  batch_size: 1
+  lr: 3.0e-3          # positional params (xpt3)
+  weight_decay: 0.0
+  grad_clip: 1.0
+  clip_freq: 1.0
+  clip_temp: 1.0
+  clip_lora: 1.0
+  logit_chunk_size: 2048
+  log_every: 10
+  save_every: 100
+lora:
+  enabled: true
+  r: 8
+  alpha: 16
+  dropout: 0.05
+  target_modules: [q_proj, k_proj]
+  layers: [11, 12, 13]
+  lr: 3.0e-4          # selected lora.lr of xpt3_lora_qk_pos
+val:
+  every: 100
+  ppl_lengths: [4096, 16384]
+  ppl_max_sequences: 8
+  passkey_lengths: [16384]
+  passkey_depths: [0.0, 0.25, 0.5, 0.75, 1.0]
+  passkey_n_per_cell: 20
+output_dir: outputs/rq4_lora_qk_L11_13_temp_head_yarn
+wandb:
+  enabled: false
+  project: frozenrope
+  run_name: rq4_lora_qk_L11_13_temp_head_yarn

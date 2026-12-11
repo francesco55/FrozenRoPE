@@ -1,0 +1,60 @@
+#!/bin/bash -l
+#$ -P cs599b1
+#$ -N head_causal
+#$ -l h_rt=3:00:00
+#$ -l gpus=1
+#$ -l gpu_c=8.0
+# gpu_c=8.0 (Ampere+): bf16 and flash attention. Any >=40 GB card qualifies (A100, A40, A6000, L40S, H200...).
+# GPU type is not pinned (GPU-hours are not a figure axis); add -l gpu_type=<type> only if needed.
+#$ -l gpu_memory=40G
+#$ -pe omp 8
+#$ -j y
+#$ -o logs/head_causal_$JOB_ID.log
+
+set -euo pipefail
+
+# Default: the checkout this job was submitted from (SGE sets SGE_O_WORKDIR), else your student folder.
+if [[ -z "${POSEXT_ROOT:-}" && -f "${SGE_O_WORKDIR:-}/scripts/scc/env.sh" ]]; then
+  POSEXT_ROOT="$SGE_O_WORKDIR"
+fi
+POSEXT_ROOT="${POSEXT_ROOT:-/projectnb/cs599b1/students/${USER:-$(id -un)}/FrozenRoPE}"
+cd "$POSEXT_ROOT"
+# shellcheck disable=SC1091
+source "${POSEXT_ROOT}/scripts/scc/env.sh"
+if command -v uv >/dev/null 2>&1; then
+  PY=(uv run python)
+elif [[ -x "${UV_PROJECT_ENVIRONMENT}/bin/python" ]]; then
+  PY=("${UV_PROJECT_ENVIRONMENT}/bin/python")
+else
+  echo "No uv and no venv at $UV_PROJECT_ENVIRONMENT — run scripts/scc/setup.sh first" >&2
+  exit 1
+fi
+
+# Causal tests for the per-head attention analysis (Documentation/head_attention_analysis.md).
+# Passkey at 16k only (5 depths x 10 prompts). Inference only.
+#  (a) knock-out in LoRA Q/K + pos (100% passkey): silence late needle heads vs control heads.
+#  (b) swap in pos-only (2% passkey): put YaRN-init positional values back into chosen layers.
+# Usage: qsub -v $MYENV scripts/scc/head_causal.qsub   (optional -v NAMES="a b",SWEEPS=...,OUT=...)
+SWEEPS="${SWEEPS:-/projectnb/cs599b1/projects/FrozenRoPE/FrozenRoPE/outputs/sweeps}"
+OUT="${OUT:-outputs/head_attention/causal}"
+POS="--run $SWEEPS/xpt3_pos_only/runs/rq4_pos_only_temp_head_yarn__lr3e-3"
+LORA="--run $SWEEPS/xpt3_lora_qk_pos/runs/rq4_lora_temp_head_yarn__lr3e-4"
+LATE5="L12H4,L12H11,L12H13,L11H5,L11H2"
+CTRL5="L11H4,L11H9,L12H1,L12H5,L12H15"
+LATE_ALL="L11H0,L11H2,L11H3,L11H5,L11H7,L11H11,L11H14,L11H15,L12H3,L12H4,L12H6,L12H7,L12H8,L12H11,L12H13,L12H14,L13H4,L13H6,L13H12,L13H13,L13H14"
+CTRL_ALL="L11H4,L11H9,L12H1,L12H2,L12H5,L12H10,L12H12,L12H15,L13H0,L13H1,L13H5,L13H7,L13H8,L13H9,L13H10"
+declare -A V=(
+  [lora_ko_late5]="$LORA --knockout $LATE5"
+  [lora_ko_ctrl5]="$LORA --knockout $CTRL5"
+  [lora_ko_late_all]="$LORA --knockout $LATE_ALL"
+  [lora_ko_ctrl_all]="$LORA --knockout $CTRL_ALL"
+  [pos_reset_11_13]="$POS --reset-pos-layers 11,12,13"
+  [pos_reset_0_2]="$POS --reset-pos-layers 0,1,2"
+  [pos_reset_all]="$POS --reset-pos-layers 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15"
+)
+for name in ${NAMES:-lora_ko_late5 lora_ko_ctrl5 lora_ko_late_all lora_ko_ctrl_all pos_reset_11_13 pos_reset_0_2 pos_reset_all}; do
+  # shellcheck disable=SC2086
+  "${PY[@]}" -m posext.eval.head_attention run ${V[$name]} --device cuda \
+    --task passkey --lengths 16384 --n-per-cell 10 --out "$OUT/${name}.json"
+done
+"${PY[@]}" -m posext.eval.head_attention summarize "$OUT"/*.json
