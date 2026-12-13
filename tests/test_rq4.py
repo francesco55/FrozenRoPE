@@ -202,7 +202,7 @@ def test_lora_layers_restricts_adapters(tmp_path: Path) -> None:
 
 def test_head_attention_lora_layer_configs_load() -> None:
     root = Path(__file__).resolve().parents[1]
-    for tag, layers in (("11_13", [11, 12, 13]), ("8_13", [8, 9, 10, 11, 12, 13])):
+    for tag, layers in (("11_13", [11, 12, 13]), ("8_13", [8, 9, 10, 11, 12, 13]), ("0_5", [0, 1, 2, 3, 4, 5])):
         cfg = load_config(root / f"configs/rq4/lora_qk_L{tag}_temp_head_yarn.yaml")
         assert cfg.lora.layers == layers and cfg.lora.lr == 3e-4 and cfg.train.lr == 3e-3
         assert cfg.pos["yarn"]["attention_factor"] == 1.2

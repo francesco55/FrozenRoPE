@@ -1,7 +1,7 @@
 #!/bin/bash -l
 #$ -P cs599b1
 #$ -N head_attn
-#$ -l h_rt=6:00:00
+#$ -l h_rt=8:00:00
 #$ -l gpus=1
 #$ -l gpu_c=8.0
 # gpu_c=8.0 (Ampere+): bf16 and flash attention. Any >=40 GB card qualifies (A100, A40, A6000, L40S, H200...).
@@ -30,26 +30,36 @@ else
   exit 1
 fi
 
-# Per-head attention diagnostics (posext/eval/head_attention.py) for 4 models:
-# stock, tuned YaRN, pos-only (xpt3) and LoRA Q/K + pos (xpt3). Inference only.
-# Usage: qsub scripts/scc/head_attention.qsub   (optional -v SWEEPS=<dir>,OUT=<dir>,NAMES="a b")
+# Per-head attention diagnostics (posext/eval/head_attention.py) for 6 models:
+# stock, tuned YaRN and the xpt3 arms pos-only, LoRA Q/K + pos, LoRA all + pos, FFT + pos (all six by default;
+# NAMES picks a subset). Inference only.
+# Usage: qsub scripts/scc/head_attention.qsub   (optional -v SWEEPS=<dir>,OUT=<dir>,NAMES="a b",SPLIT=test,N=100,PK_N=20)
 # RULER uses 48 new tokens: single_3/multikey_3 answers are UUIDs (16 tokens cut them off).
 SWEEPS="${SWEEPS:-/projectnb/cs599b1/projects/FrozenRoPE/FrozenRoPE/outputs/sweeps}"
 OUT="${OUT:-outputs/head_attention}"
+SPLIT="${SPLIT:-validation}"   # RULER split
+N="${N:-25}"                  # RULER samples per (task, length)
+PK_N="${PK_N:-10}"            # passkey prompts per (length, depth)
 YARN=(--pos-mode yarn --factor 4.0 --beta-fast 64.0 --beta-slow 2.0 --attention-factor 1.2)
 declare -A MODELS=(
   [stock]="--pos-mode none"
   [yarn_tuned]="${YARN[*]}"
   [pos_only]="--run $SWEEPS/xpt3_pos_only/runs/rq4_pos_only_temp_head_yarn__lr3e-3"
   [lora_qk_pos]="--run $SWEEPS/xpt3_lora_qk_pos/runs/rq4_lora_temp_head_yarn__lr3e-4"
+  [lora_all_pos]="--run $SWEEPS/xpt3_lora_all_pos/runs/rq4_lora_all_temp_head_yarn__lr1e-4"
+  [fft_pos]="--run $SWEEPS/xpt3_fft_pos/runs/rq4_fft_temp_head_yarn__lr_backbone3e-5"
+  # LoRA QK on a subset of layers (configs/rq4/lora_qk_L*_temp_head_yarn.yaml, trained in this checkout)
+  [lora_L0_5]="--run outputs/rq4_lora_qk_L0_5_temp_head_yarn"
+  [lora_L8_13]="--run outputs/rq4_lora_qk_L8_13_temp_head_yarn"
+  [lora_L11_13]="--run outputs/rq4_lora_qk_L11_13_temp_head_yarn"
 )
 # NAMES picks a subset, e.g. -v NAMES="pos_only lora_qk_pos"
-for name in ${NAMES:-stock yarn_tuned pos_only lora_qk_pos}; do
+for name in ${NAMES:-stock yarn_tuned pos_only lora_qk_pos lora_all_pos fft_pos}; do
   # shellcheck disable=SC2086
   "${PY[@]}" -m posext.eval.head_attention run ${MODELS[$name]} --device cuda \
-    --task passkey --lengths 4096 16384 --n-per-cell 10 --out "$OUT/${name}_passkey.json"
+    --task passkey --lengths 4096 16384 --n-per-cell "$PK_N" --out "$OUT/${name}_passkey.json"
   # shellcheck disable=SC2086
   "${PY[@]}" -m posext.eval.head_attention run ${MODELS[$name]} --device cuda \
-    --task ruler --lengths 4096 16384 --n 25 --split validation --max-new-tokens 48 --out "$OUT/${name}_ruler.json"
+    --task ruler --lengths 4096 16384 --n "$N" --split "$SPLIT" --max-new-tokens 48 --out "$OUT/${name}_ruler.json"
 done
 "${PY[@]}" -m posext.eval.head_attention summarize "$OUT"/*.json

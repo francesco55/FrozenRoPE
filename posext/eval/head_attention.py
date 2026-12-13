@@ -33,7 +33,7 @@ import logging
 import math
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -64,6 +64,7 @@ class Probe:
     needle_mask: list[bool]    # per prompt token
     gold: str                  # what scoring looks for in the generation
     index: int
+    answer_text_tokens: list[str] = field(default_factory=list)  # decoded answer tokens (whitespace check)
 
 
 # ----------------------------------------------------------------------------------------
@@ -181,11 +182,18 @@ def probe_heads(
     gold = torch.tensor(probe.answer_ids, device=device)
     tok_lp = logp.gather(-1, gold[:, None])[:, 0]
     first_rank = int((logp[0] > logp[0, gold[0]]).sum().item())
+    # The first answer token is often a bare space (" 41615" -> " ", "416", "15"), so also
+    # report the first content token: the first one that is not only whitespace.
+    c = next((i for i, t in enumerate(probe.answer_text_tokens) if t.strip()), 0)
+    content_rank = int((logp[c] > logp[c, gold[c]]).sum().item())
     n_layers = len(rec.stats)
     out = {
         "gold_logprob": float(tok_lp.sum()),
         "gold_first_logprob": float(tok_lp[0]),
         "gold_first_rank": first_rank,
+        "gold_content_rank": content_rank,
+        "gold_content_logprob": float(tok_lp[c]),
+        "gold_token_logprobs": tok_lp.tolist(),
         "heads": {s: [rec.stats[layer][s].tolist() for layer in range(n_layers)] for s in STATS},
     }
     if keep_probs:
@@ -219,7 +227,8 @@ def passkey_probes(tokenizer, lengths: tuple[int, ...], depths: tuple[float, ...
         mask = [start <= j < start + len(key_ids) for j in range(len(p.input_ids))]
         answer = tokenizer(" " + p.key, add_special_tokens=False)["input_ids"]
         centre = (start + len(key_ids) / 2) / len(p.input_ids)
-        probes.append(Probe("passkey", p.length, centre, list(p.input_ids), answer, mask, p.key, i))
+        probes.append(Probe("passkey", p.length, centre, list(p.input_ids), answer, mask, p.key, i,
+                            [tokenizer.decode([t]) for t in answer]))
     return probes
 
 
@@ -245,7 +254,8 @@ def ruler_probe(tokenizer, row: dict[str, Any], task: str, length: int) -> Probe
     answer = tokenizer(" " + gold, add_special_tokens=False)["input_ids"]
     n = len(enc["input_ids"])
     depth = (sum(idx) / len(idx)) / n
-    return Probe(task, length, depth, list(enc["input_ids"]), answer, mask, gold, int(row["index"]))
+    return Probe(task, length, depth, list(enc["input_ids"]), answer, mask, gold, int(row["index"]),
+                 [tokenizer.decode([t]) for t in answer])
 
 
 def ruler_probes(tokenizer, tasks: tuple[str, ...], lengths: tuple[int, ...], n: int, split: str) -> list[Probe]:
@@ -390,6 +400,9 @@ def summarize_samples(samples: list[dict[str, Any]], top_k: int = 10) -> dict[st
                 entry[name] = {st: _mean([s["heads"][st] for s in sub]) for st in STATS}
                 entry[name]["gold_first_rank_median"] = float(
                     torch.tensor([s["gold_first_rank"] for s in sub]).float().median())
+                if all("gold_content_rank" in s for s in sub):
+                    entry[name]["gold_content_rank_median"] = float(
+                        torch.tensor([s["gold_content_rank"] for s in sub]).float().median())
                 entry[name]["gold_logprob_mean"] = sum(s["gold_logprob"] for s in sub) / len(sub)
         needle = torch.tensor(entry["all"]["needle"])
         vals, flat = needle.flatten().topk(min(top_k, needle.numel()))
@@ -409,7 +422,7 @@ def _print_summary(name: str, result: dict[str, Any]) -> None:
         needle = torch.tensor(a["needle"])
         print(f"{key}: n={e['n']} acc={e['accuracy']:.2f}  max-head needle={needle.max():.3f}  "
               f"mean entropy={torch.tensor(a['entropy']).mean():.2f} (uniform {e['uniform_entropy']:.2f})  "
-              f"gold rank median={a['gold_first_rank_median']:.0f}")
+              f"gold content-token rank median={a.get('gold_content_rank_median', float('nan')):.0f}")
         top = ", ".join(f"L{h['layer']}H{h['head']}={h['needle']:.2f}" for h in e["top_needle_heads"][:5])
         print(f"   top needle heads: {top}")
 

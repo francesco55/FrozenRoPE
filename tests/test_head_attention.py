@@ -88,6 +88,9 @@ class _Tok:
             out["offset_mapping"] = [(i, i + 1) for i in range(len(text))]
         return out
 
+    def decode(self, ids):
+        return "".join(chr(i) for i in ids)
+
 
 def test_ruler_probe_marks_gold_value():
     row = {"index": 3, "input": "aaa The magic number is: 4242. bbb", "answer_prefix": " Answer:", "outputs": ["4242"]}
@@ -130,3 +133,15 @@ def test_reset_positional_layers():
         torch.testing.assert_close(v[1], init[k][1])
         torch.testing.assert_close(v[0], trained[k][0])
         torch.testing.assert_close(v[2], trained[k][2])
+
+
+def test_content_rank_skips_whitespace_token():
+    model = make_posext({})
+    p = _probe(ans=3)
+    p.answer_text_tokens = [" ", "416", "15"]
+    res = ha.probe_heads(model, p)
+    assert res["gold_content_logprob"] == res["gold_token_logprobs"][1]
+    assert len(res["gold_token_logprobs"]) == 3
+    p.answer_text_tokens = []  # unknown text: falls back to the first token
+    res = ha.probe_heads(model, p)
+    assert res["gold_content_logprob"] == res["gold_token_logprobs"][0]
