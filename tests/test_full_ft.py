@@ -7,6 +7,7 @@ These tests pin the fix on the tiny OLMo-2 (CPU autocast in bf16) and show the o
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -127,3 +128,21 @@ def test_fp32_run_reloads_into_bf16_eval_model(tmp_path: Path, built, offline, m
     key = "model.layers.0.self_attn.q_proj.weight"
     expected = dict(built[0].named_parameters())[key].detach().to(torch.bfloat16)
     assert torch.equal(dict(loaded.named_parameters())[key], expected)
+
+
+def test_load_trained_refuses_full_ft_without_fp32_master(tmp_path: Path, monkeypatch) -> None:
+    """Old full-FT runs (no master_dtype float32) are invalid: refused unless explicitly allowed."""
+    from posext.models import build
+
+    meta = {"format_version": build.FORMAT_VERSION, "base_model": "x", "posext": {}, "full_ft": True}
+    (tmp_path / build.CONFIG_FILE).write_text(json.dumps(meta))
+    monkeypatch.delenv(build.ALLOW_INVALID_FFT_ENV, raising=False)
+    with pytest.raises(ValueError, match="without fp32 master weights"):
+        build.load_trained(tmp_path)  # refused before any model is loaded
+    for bad in ({**meta, "master_dtype": "bfloat16"}, meta):
+        with pytest.raises(ValueError):
+            build.check_full_ft_precision(bad, tmp_path)
+        build.check_full_ft_precision(bad, tmp_path, allow_invalid=True)  # warns, no error
+    monkeypatch.setenv(build.ALLOW_INVALID_FFT_ENV, "1")
+    build.check_full_ft_precision(meta, tmp_path)
+    build.check_full_ft_precision({**meta, "master_dtype": "float32"}, tmp_path)

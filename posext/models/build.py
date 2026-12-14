@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +45,7 @@ MODEL_FACTS: dict[str, Any] = {
 POSITIONAL_PREFIX = "model.posext."
 WEIGHTS_FILE = "positional.safetensors"
 FULL_WEIGHTS_FILE = "full.safetensors"  # RQ4 full fine-tuning: non-posext, non-LoRA backbone
+ALLOW_INVALID_FFT_ENV = "POSEXT_ALLOW_INVALID_FFT"  # "1": load full-FT runs without fp32 master weights
 CONFIG_FILE = "positional_config.json"
 FORMAT_VERSION = 1
 
@@ -268,6 +270,26 @@ def load_positional(model: Olmo2PosExtForCausalLM, run_dir: str | Path) -> None:
         param.copy_(saved[name])  # in place: keeps float32 and the Parameter object
 
 
+def check_full_ft_precision(meta: dict[str, Any], run_dir: str | Path, *, allow_invalid: bool = False) -> None:
+    """Refuse a full-FT run trained without fp32 master weights.
+
+    Before 2026-12-14, full FT updated bf16 weights directly and most AdamW steps were rounded away
+    (CLAUDE.md, step 9); those runs have no `"master_dtype": "float32"` in positional_config.json.
+    `allow_invalid` or POSEXT_ALLOW_INVALID_FFT=1 loads them anyway (with a warning), e.g. for the
+    old-vs-new full-FT comparison.
+    """
+    if meta.get("master_dtype") == "float32":
+        return
+    msg = (
+        f"{run_dir} is a full-FT run without fp32 master weights "
+        f"(master_dtype={meta.get('master_dtype')!r}): trained before the 2026-12-14 fix, invalid."
+    )
+    if allow_invalid or os.environ.get(ALLOW_INVALID_FFT_ENV) == "1":
+        logger.warning("%s Loading anyway.", msg)
+        return
+    raise ValueError(f"{msg} Set {ALLOW_INVALID_FFT_ENV}=1 (or allow_invalid_full_ft=True) to load it anyway.")
+
+
 def load_trained(
     run_dir: str | Path,
     *,
@@ -275,9 +297,16 @@ def load_trained(
     dtype: torch.dtype = torch.bfloat16,
     attn_implementation: str = "sdpa",
     device: str | torch.device | None = None,
+    allow_invalid_full_ft: bool = False,
 ) -> Olmo2PosExtForCausalLM:
-    """Rebuild a trained model: base + positional (+ LoRA and/or full backbone if present)."""
+    """Rebuild a trained model: base + positional (+ LoRA and/or full backbone if present).
+
+    Full-FT runs without fp32 master weights are refused (`check_full_ft_precision`).
+    """
     meta = read_positional_config(run_dir)
+    is_full_ft = (Path(run_dir) / FULL_WEIGHTS_FILE).is_file() or bool(meta.get("full_ft"))
+    if is_full_ft:
+        check_full_ft_precision(meta, run_dir, allow_invalid=allow_invalid_full_ft)
     model = load_model(
         base_model or meta["base_model"],
         meta["posext"],
@@ -286,7 +315,7 @@ def load_trained(
         device=device,
     )
     load_positional(model, run_dir)
-    if (Path(run_dir) / FULL_WEIGHTS_FILE).is_file() or meta.get("full_ft"):
+    if is_full_ft:
         load_full(model, run_dir)
     from posext.rq4 import load_lora
 
