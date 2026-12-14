@@ -104,7 +104,11 @@ Branch `chore/skeleton-setup`. Update this list as steps land.
 - [x] 8. `posext/baselines/yarn_grid.py` (val PPL @16k + val passkey → combined z-score).
 - [x] 9. `scripts/scc/{train,eval,yarn_grid}.qsub` (placeholders) + README run instructions.
   RQ4 LoRA: `posext/rq4.py` + `configs/rq4/` (peft on W_Q/W_K; `uv sync --extra lora`).
-  Full backbone FT still TODO.
+  Full backbone FT (`train.full_ft`): **fp32 master weights + autocast to `dtype`** (2026-12-14,
+  ported from `feat/rq4-full-ft`; `train.master_dtype` / `autocast_context`). Before this, AdamW
+  updated bf16 weights directly and steps were rounded away for |w| > lr·2^8 (only 7-20% of linear
+  weights moved): FFT runs without `"master_dtype": "float32"` in `positional_config.json` are
+  invalid. `full.safetensors` is now fp32 (~6 GB). Tests: `tests/test_full_ft.py`.
   - Overnight pipeline: `scripts/scc/pipeline.sh <config> --sweep key=v1,v2` (`posext/pipeline.py`,
     `scripts/scc/sweep_stage.qsub`): train array -> val PPL/passkey -> select -> test PPL/passkey +
     RULER (array, one job per length) -> merge, chained with `-hold_jid`. Baselines (none/pi/yarn)

@@ -169,8 +169,9 @@ def enable_gradient_checkpointing(model: Olmo2PosExtForCausalLM) -> None:
 def save_full(model: Olmo2PosExtForCausalLM, out_dir: str | Path) -> Path:
     """Save backbone weights (everything except posext and LoRA) for RQ4 full fine-tuning.
 
-    Keeps each tensor's training dtype (bf16 in the usual SCC runs, ~2 GB). Posext stays in
-    `positional.safetensors` (fp32).
+    Keeps each tensor's training dtype: float32 master weights for `train.full_ft` (~6 GB, so a
+    resume continues from the exact weights; eval casts to its own dtype on load), bf16 in runs
+    from before that fix (~3 GB). Posext stays in `positional.safetensors` (fp32).
     """
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
