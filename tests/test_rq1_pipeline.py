@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -13,23 +14,34 @@ from posext.config import ExperimentConfig, load_config
 from posext.eval.passkey import PasskeyPrompt, answer_passkey, generate_passkey_prompts, key_in_text
 from posext.loss import chunked_lm_cross_entropy
 from posext.models import freeze_backbone, log_parameter_counts
+from posext.models.positional import PosConfig
 from posext.train import build_optimizer, clip_gradients, set_seed
 from tests.conftest import TINY, make_posext
 
-
 ROOT = Path(__file__).resolve().parents[1]
-RQ1_CONFIGS = sorted((ROOT / "configs" / "rq1").glob("*.yaml"))
 SMOKE = ROOT / "configs" / "smoke.yaml"
+ALL_CONFIGS = sorted((ROOT / "configs").rglob("*.yaml"))  # rq1 / rq3 / rq4 / archive / smoke
+QUEUE_SCRIPT = ROOT / "scripts" / "scc" / "queue_experiment_plan.sh"
 
 
-@pytest.mark.parametrize("path", [SMOKE, *RQ1_CONFIGS], ids=lambda p: p.name)
+@pytest.mark.parametrize("path", ALL_CONFIGS, ids=lambda p: str(p.relative_to(ROOT / "configs")))
 def test_configs_load(path: Path) -> None:
-    """Every shipped YAML must parse and validate."""
+    """Every shipped YAML must parse and validate, including its `pos` block (caught before SCC)."""
     if path.name.startswith("_"):
         pytest.skip("partial base file")
     cfg = load_config(path)
     assert cfg.name
     assert cfg.pos.get("mode")
+    PosConfig.from_dict(cfg.pos)
+    assert not (cfg.lora.enabled and cfg.train.full_ft), "LoRA and full FT are mutually exclusive"
+
+
+def test_queue_script_configs_exist() -> None:
+    """Every config the experiment queue script submits exists (and is covered above)."""
+    referenced = set(re.findall(r"configs/[\w/.-]+\.yaml", QUEUE_SCRIPT.read_text()))
+    assert referenced
+    missing = sorted(c for c in referenced if not (ROOT / c).is_file())
+    assert not missing, missing
 
 
 def test_smoke_config_is_trainable() -> None:
