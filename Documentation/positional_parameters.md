@@ -1,5 +1,7 @@
 # The positional parameters: a guide
 
+> **Note 2026-12-14:** also see `darope_temp` (DaRoPE + temperature) and `darope.length` (4L = 16384 is the RQ3 main setting) in `CLAUDE.md`; not covered below.
+
 A short orientation to what `posext` adds to OLMo-2, why, and where it lives in the code.
 For the research questions, see the proposal; for engineering rules, see `CLAUDE.md`.
 
@@ -77,7 +79,7 @@ attention more thinly than with 4k ("dilution"), and a temperature can counter t
 - `temp.length_source` decides whether L_i counts real tokens or position ids. This only
   matters for PoSE training (RQ2): with `tokens`, every training length is ≤ 4096, so γ
   can't learn how λ should grow with length (it only duplicates τ as a constant scale).
-  Run RQ2 both ways. `CLAUDE.md` has the full explanation.
+  RQ2 was cut (2026-12-14), so this only matters if PoSE comes back. `CLAUDE.md` has the full explanation.
 
 **DaRoPE coordinates** (`darope`, RQ3). On slow bands only, the position *m* is replaced
 by a learned coordinate *c* = 4096 · sigmoid(**w** · x + α · logit((*m* + 0.5)/4096)),

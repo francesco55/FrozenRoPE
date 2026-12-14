@@ -1,5 +1,7 @@
 # Project status and team guide
 
+> **Outdated (skeleton-era snapshot, 2026-11-09).** Branch, test counts, "RQ4 stub" and RQ2 plans are out of date; live status is in `CLAUDE.md`. Kept as a record; do not act on it. Current plan: `next_steps_plan.md`.
+
 *As of 2026-11-09, branch `chore/skeleton-setup`. `CLAUDE.md` holds the live status checklist.*
 
 ## Completed

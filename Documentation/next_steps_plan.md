@@ -57,8 +57,8 @@ Proposal RQ3: never applied to a pretrained model before.
   Identity test at init (w = 0, α = 1, temperature at the tuned-YaRN start).
 - [x] Configs (`configs/rq3/`), all 4L unless named: `darope_4L` (no temperature) and `darope_temp_4L`,
   lr 3e-4/1e-3/3e-3; alternatives at darope_temp_4L's selected lr: native L (`darope_temp_native`),
-  τ = 1 start (`darope_temp_4L_tau1`). Not queued yet.
-- [x] Baseline config: DaRoPE at init (native L), no training (`darope_init`, train.steps = 0). Not queued yet.
+  τ = 1 start (`darope_temp_4L_tau1`). Main arms queued 2026-12-14 (`d1214_darope_*`); alternatives wait for `DAROPE_TEMP_LR`.
+- [x] Baseline config: DaRoPE at init (native L), no training (`darope_init`, train.steps = 0). Queued 2026-12-14 (`d1214_darope_init`).
 - [ ] Check against the proposal's hypothesis: does it help where AdaRoPE loses (multikey_2 @16k: 0.4 vs LoRA 24)?
 
 ## 2. Head analysis
@@ -76,8 +76,13 @@ Proposal RQ3: never applied to a pretrained model before.
 The current full-FT arm trains bf16 weights without fp32 master weights, so only 16–20% of weights ever
 changed. It is not a valid top of the comparison yet.
 
-- [ ] Rerun with fp32 master weights + bf16 autocast (ported 2026-12-14 into `train.full_ft`), as a new sweep
-  `d1214_fft_yarn` (not `xp_fft_yarn`: the pipeline would treat that sweep as finished or refuse the new plan).
+- [x] Rerun with fp32 master weights + bf16 autocast (ported 2026-12-14 into `train.full_ft`), as a new sweep
+  `d1214_fft_yarn` (not `xp_fft_yarn`: the pipeline would treat that sweep as finished or refuse the new plan). Queued 2026-12-14.
+- [ ] **Compare old (bf16, invalid) vs new (fp32-master) full FT directly:** `xp_fft_yarn` vs
+  `d1214_fft_yarn`, same protocol: test RULER (avg + per task/length), passkey, PPL; selected lr; training/val
+  curves; share of weights that moved vs base. Says how much the bug cost and whether the old FFT conclusions
+  (training_dynamics.md, depth_analysis.md, poster) hold. Needs the old `results/` JSONs and logs (kept, step 4
+  below) and, for the weight-movement part, one old selected `full.safetensors` (keep it until this is done).
 - [ ] **lr grid 3e-6 / 1e-5 / 3e-5 / 1e-4** (was 1e-5 / 3e-5; queued 2026-12-14). Two arguments pull opposite
   ways. Upward: the bf16 bug froze large weights but gave small ones full updates, and 3e-5 won at the top edge
   every time. Downward: real updates at batch 1 (16k tokens/step, much noisier than the 2e-5 used by
@@ -99,7 +104,8 @@ Class project quota 5 TB, ~1.16 TB free on 2026-12-14 (shared with the whole cla
 3. **Same for FFT seed runs** after their test: `train_state.pt` right away, `full.safetensors` after MMLU.
 4. **Old invalid bf16 FFT sweeps** (shared checkout): `xp_fft_yarn` (17 GB, adithyad's files, so they delete),
    `xp_fft_pos` (adithyad), `xpt3_fft_pos` (ours) → delete `runs/*/{full.safetensors,train_state.pt}`, keep
-   `results/` JSONs. `xpt_*` (empty, cancelled) can go entirely.
+   `results/` JSONs and `logs/` (old-vs-new comparison, step 3). Keep `xp_fft_yarn`'s selected `full.safetensors`
+   until that comparison has measured weight movement. `xpt_*` (empty, cancelled) can go entirely.
 5. **Smoke leftovers**: `outputs/smoke_fft32/`, `outputs/sweeps/smoke1214_*`, `results/sweeps/smoke1214_*`;
    scratch `students/fdzeolla/FrozenRoPE_rulercheck/` (7.1 GB) and `FrozenRoPE_valcheck/`.
 LoRA / positional-only / DaRoPE runs are MBs, no clearing needed.

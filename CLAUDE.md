@@ -11,14 +11,16 @@ L' = 16384 by training **only positional parameters** inside RoPE, and compare a
 training-free baselines (Position Interpolation, YaRN default and grid-tuned).
 RQ1: learned frequency scales (+ per-head temperature) at three granularities.
 RQ2: same parameters learned from 4k sequences only, using PoSE position skipping.
+**(RQ2 was cut, `Documentation/next_steps_plan.md`; its code and tests stay. RQ2 notes below are historical.)**
 RQ3: DaRoPE-style learned slow-band coordinates retrofitted onto the frozen model.
 RQ4 (stretch): add LoRA on W_Q/W_K, then full fine-tuning, to locate the remaining gap.
 
 Team of 3. Compute: Boston University SCC (SGE scheduler, A100/L40S-class GPUs).
 
-## Current task: build the skeleton
+## Current phase (2026-12-14)
 
-Build a working, tested skeleton. Do **not** run large experiments yet. In order:
+Skeleton done; experiments running on SCC. Current plan and open items:
+`Documentation/next_steps_plan.md`. The original skeleton steps (all done):
 
 1. Package layout and `requirements.txt` with **pinned** versions (especially `transformers`;
    see "Proposed choices" for the suggested version).
@@ -31,16 +33,16 @@ Build a working, tested skeleton. Do **not** run large experiments yet. In order
 8. YaRN grid-search script (evaluation only, no training).
 9. SCC job-script templates and a README with setup and run instructions.
 
-Leave RQ4 (LoRA, full fine-tuning) as a stub with a TODO.
+RQ4 (LoRA, full fine-tuning) is implemented (step 9 notes).
 
 ## Status and implementation notes
 
-Branch `chore/skeleton-setup`. Update this list as steps land.
+Update this list as steps land.
 
 - [x] 1. uv env (Python 3.11): `pyproject.toml`, `uv.lock`, `requirements.txt` exported via
   `uv export`. Pin verified on the real checkpoint: `uv run python scripts/check_env.py`.
 - [x] 2. `posext/models/olmo2_posext.py` + `positional.py`, all six modes.
-- [x] 3. Tests: `uv run pytest` (323 tests, 11 opt-in skips, CPU, ~5 s).
+- [x] 3. Tests: `uv run pytest` (492 tests collected, 12 opt-in skips, CPU, ~8 s).
   - `tests/test_identity.py`: identity for every mode (default/contiguous/gapped positions,
     lengths 1..L, beyond L, SDPA, KV-cache generation, from_pretrained).
   - `tests/test_positional.py`: slow-band mask, yarn/pi vs stock, config guards, shapes at
@@ -50,8 +52,7 @@ Branch `chore/skeleton-setup`. Update this list as steps land.
     doubled scaling, exact AdaScale values), per-layer/per-head isolation and gradients,
     non-reentrant checkpointing, bf16 rotation precision, and the PoSE masking regression.
   - Real checkpoint, opt-in: `POSEXT_REAL_CKPT=1 uv run pytest -m real` (~1 min CPU).
-  - Still to add: FA2 + PoSE test on an SCC GPU.
-  - Review of the suite and its follow-ups: `Documentation/test_review.md`.
+  - FA2 + PoSE GPU test: moot since RQ2 was cut.
 - [x] 4. `posext/models/build.py`: `load_model` (checks model facts for OLMo-2-1B),
   `freeze_backbone`, `count_parameters` / `log_parameter_counts`,
   `enable_gradient_checkpointing` (non-reentrant), `save_positional` / `load_positional` /
@@ -102,13 +103,14 @@ Branch `chore/skeleton-setup`. Update this list as steps land.
     fragment; other number; filler incl. broken filler; other text). All-correct models are skipped.
     Not a pipeline stage. Tests: `test_passkey_depth.py`.
 - [x] 8. `posext/baselines/yarn_grid.py` (val PPL @16k + val passkey → combined z-score).
-- [x] 9. `scripts/scc/{train,eval,yarn_grid}.qsub` (placeholders) + README run instructions.
+- [x] 9. `scripts/scc/{train,eval,yarn_grid}.qsub` (ready to use, for one-off jobs) + README run instructions.
   RQ4 LoRA: `posext/rq4.py` + `configs/rq4/` (peft on W_Q/W_K; `uv sync --extra lora`).
   Full backbone FT (`train.full_ft`): **fp32 master weights + autocast to `dtype`** (2026-12-14,
   ported from `feat/rq4-full-ft`; `train.master_dtype` / `autocast_context`). Before this, AdamW
   updated bf16 weights directly and steps were rounded away for |w| > lr·2^8 (only 7-20% of linear
   weights moved): FFT runs without `"master_dtype": "float32"` in `positional_config.json` are
-  invalid. `full.safetensors` is now fp32 (~6 GB). Tests: `tests/test_full_ft.py`.
+  invalid; `load_trained` refuses them (override: `POSEXT_ALLOW_INVALID_FFT=1`, e.g. for the old-vs-new
+  comparison). `full.safetensors` is now fp32 (~6 GB). Tests: `tests/test_full_ft.py`.
   - Overnight pipeline: `scripts/scc/pipeline.sh <config> --sweep key=v1,v2` (`posext/pipeline.py`,
     `scripts/scc/sweep_stage.qsub`): train array -> val PPL/passkey -> select -> test PPL/passkey +
     RULER (array, one job per length) -> merge, chained with `-hold_jid`. Baselines (none/pi/yarn)
@@ -162,8 +164,8 @@ Notes for the remaining steps:
   compare against stock with an explicit all-ones mask when the cache is off.
 - **FlashAttention-2** has a separate packed-sequence path keyed on `position_ids` (new
   sequence at every position 0, batch size 1). PoSE ids start at 0 exactly once, so it should
-  be fine, and with the all-ones mask FA2 may take its masked path instead. **Unverified:**
-  needs a GPU test on SCC with PoSE positions.
+  be fine, and with the all-ones mask FA2 may take its masked path instead. Unverified
+  (only matters for PoSE, i.e. RQ2, which was cut).
 - **PG-19 source: the `emozilla/pg19` Parquet mirror** (`deepmind/pg19` needs a loading
   script that `datasets` >= 4 refuses to run). Validation (50) and test (100) are complete and
   checked on load; train has 13,684 of 28,602 books (plenty for positional-only training).
@@ -358,7 +360,7 @@ count at startup and store it with results.
   needle-in-a-haystack variants (team decision 2026-11-11); variable tracking (`vt`) and the
   other RULER tasks are available via `--tasks`.
 - `eval/shortctx.py`: HellaSwag, ARC-Easy, PIQA via `lm-evaluation-harness`.
-- RQ3 extra probe: key–value recall with many competing pairs (stub for now).
+- RQ3 extra probe: key–value recall with many competing pairs (not implemented; dropped).
 - All results are written as JSON keyed by config name and seed.
 
 ## Baselines
@@ -383,10 +385,9 @@ count at startup and store it with results.
 
 ## SCC
 
-Provide `scripts/scc/train.qsub` and `eval.qsub` templates (SGE: `qsub`, project flag,
-GPU count and type requests, wall time, module loads, conda env activation). Leave
-project name and resource values as clearly marked placeholders; check flags against
-BU SCC documentation rather than guessing.
+`scripts/scc/*.qsub` are filled in (project `cs599b1`, `gpu_c=8.0`, `gpu_memory`, no GPU-type
+pin: GPU-hours are not a figure axis). Experiments go through `scripts/scc/pipeline.sh` /
+`queue_experiment_plan.sh` (README). Check flags against BU SCC documentation rather than guessing.
 
 ## Conventions
 

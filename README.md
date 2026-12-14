@@ -4,7 +4,8 @@ How Much of Context Extension Is Positional? Learning RoPE Parameters on a Froze
 
 Extend **OLMo-2-0425-1B** from 4k to 16k by training only RoPE parameters on a frozen backbone, and compare against PI / YaRN.
 
-Engineering rules and status: [`CLAUDE.md`](CLAUDE.md). Team guide: [`Documentation/project_status.md`](Documentation/project_status.md).
+Engineering rules and status: [`CLAUDE.md`](CLAUDE.md). Current plan: [`Documentation/next_steps_plan.md`](Documentation/next_steps_plan.md).
+Old status notes and superseded docs: `Documentation/archive/`, or marked *Outdated* at the top.
 
 ## Setup
 
@@ -15,12 +16,13 @@ uv run python scripts/check_env.py   # optional: real checkpoint pin check
 ```
 
 On SCC, **never install into `$HOME`** (≈10 GB quota). Source the env file so venv,
-uv cache, HF weights, and PG-19 all live under projectnb. Each teammate works in their own
-folder, `/projectnb/cs599b1/students/$USER`; `env.sh` and the `.qsub` scripts default to it
+uv cache, HF weights, and PG-19 all live under projectnb. Since 2026-12-14 each teammate runs
+from their own checkout in the shared project, `/projectnb/cs599b1/projects/FrozenRoPE/$USER/FrozenRoPE`
+(see "Shared folder" below); caches stay in `/projectnb/cs599b1/students/$USER`
 (override with `POSEXT_STUDENT_ROOT` / `POSEXT_ROOT`, passed to `qsub` with `-v`).
 
 ```bash
-cd /projectnb/cs599b1/students/$USER/FrozenRoPE
+cd /projectnb/cs599b1/projects/FrozenRoPE/$USER/FrozenRoPE
 source scripts/scc/env.sh          # redirects every cache off $HOME
 bash scripts/scc/setup.sh          # uv sync into projectnb .venv
 TMPDIR=/tmp uv run pytest          # tests on SCC: env.sh puts TMPDIR on projectnb (NFS), where
@@ -37,6 +39,12 @@ TMPDIR=/tmp uv run pytest          # tests on SCC: env.sh puts TMPDIR on project
 | `configs/rq1/yarn_tuned.yaml` | no | best from YaRN grid |
 | `configs/rq1/learned_freq_{shared,layer,head}.yaml` | yes | learned `a` |
 | `configs/rq1/learned_freq_temp_*.yaml` | yes | learned `a` + AdaScale temp |
+
+RQ3 (DaRoPE): `configs/rq3/` (`darope_4L`, `darope_temp_4L` main; `darope_temp_native`,
+`darope_temp_4L_tau1` alternatives; `darope_init` untrained). RQ4: `configs/rq4/` (positional only,
+LoRA Q/K, LoRA all-linear, full FT). **Full FT trains fp32 master weights since 2026-12-14; full-FT
+runs from before then (bf16 weights) are invalid** and refuse to load (set `POSEXT_ALLOW_INVALID_FFT=1` to load one anyway). RQ2 (PoSE) was cut (`Documentation/next_steps_plan.md`);
+its code stays. Old RQ1 follow-up configs: `configs/archive/rq1_followup/`.
 
 ### Local vs SCC
 
@@ -56,7 +64,7 @@ mkdir -p logs
 qsub -v CONFIG=configs/rq1/learned_freq_head.yaml scripts/scc/train.qsub
 ```
 
-Edit placeholders in `scripts/scc/*.qsub` (`<PROJECT>`, GPU type, modules) against current BU SCC docs first.
+The `.qsub` scripts are ready to use (project `cs599b1`, no GPU-type pin). Real experiments go through the pipeline below; these are for one-off jobs.
 
 ### YaRN grid (validation) -> fill `yarn_tuned.yaml`
 
@@ -210,10 +218,9 @@ uv run python -m posext.pipeline status outputs/sweeps/<name>     # check progre
   re-evaluated later with `--run .../snapshots/step_<k>`. It does not change training (RNG is
   restored, tested). The full validation above still runs on the final checkpoint.
 - **One epoch:** the learned RQ1 configs train on `max_sequences` = `steps` (500 distinct chunks,
-  each seen once). For a PoSE sweep, keep that ratio and validate less often, e.g.
-  `--sweep data.regime=pose --sweep data.seq_len=4096 --sweep train.steps=2000 --sweep data.max_sequences=2000 --sweep val.every=250`.
-  If you sweep `train.steps`, sweep `data.max_sequences` with it. `configs/rq1/followup/` are
-  records of the earlier runs (100 chunks x 5 epochs, no `val:`) and were left unchanged.
+  each seen once). If you sweep `train.steps`, sweep `data.max_sequences` with it.
+  `configs/archive/rq1_followup/` are records of the earlier runs (100 chunks x 5 epochs, no `val:`).
+  (RQ2 was cut; a PoSE sweep would add `--sweep data.regime=pose --sweep data.seq_len=4096`.)
 - **Where things go:** `outputs/sweeps/<name>/` (plan, generated configs, `runs/<setting>/`,
   `selection.json`, `logs/`); test results in `results/sweeps/<name>/test_{ppl,passkey,ruler,ruler_depth}_<setting>.json`.
 - **Safe to re-run:** the same command with the same `--name` resubmits and skips finished
@@ -242,15 +249,15 @@ uv run python -m posext.pipeline status outputs/sweeps/<name>     # check progre
   optimizer steps over all resumes (validation rounds and loading excluded), steady-state s/step,
   tokens seen, mode, regime, sequence / target length, trainable parameters, GPU name.
 
-**Experiment plan (all arms at once):** `scripts/scc/queue_experiment_plan.sh` queues every arm of
-`Documentation/1202ExperimentPlan.md` plus the baselines with one protocol (RULER validation
-selection, passkey 500 per length, test PPL 500 per length, in-training passkey at 16k only).
-Jobs are not pinned to a GPU type (`GPU_TYPE` optional); the arm list (YaRN vs PI, PosExt variants, learning rates) is left to the
-implementer and marked in the script. Then the table behind the figures:
+**Experiment plan (all arms at once):** `scripts/scc/queue_experiment_plan.sh` queues the arms of
+`Documentation/next_steps_plan.md` (positional only, LoRA, full FT, DaRoPE, seed arms) plus the
+baselines with one protocol (RULER validation selection, passkey 500 per length, test PPL 500 per
+length, in-training passkey at 16k only). Set `PREFIX` to the queue date (e.g. `PREFIX=d1214`);
+the variables are documented at the top of the script. Jobs are not pinned to a GPU type. Then the table behind the figures:
 
 ```bash
 bash scripts/scc/queue_experiment_plan.sh --dry-run
-uv run --with matplotlib python -m posext.tradeoff outputs/sweeps/xp_* --plot   # outputs/plots/tradeoff/
+uv run --with matplotlib python -m posext.tradeoff outputs/sweeps/d1214_* --plot   # outputs/plots/tradeoff/
 ```
 
 `posext.tradeoff` writes one row per arm: selected setting, trainable parameters, GPU-hours
@@ -262,7 +269,7 @@ dashed line is the best score reached with at most that many trainable parameter
 second panel against training GPU-hours. Use `--name`
 to keep several figures side by side.
 
-**Shared folder:** with the checkout in `/projectnb/cs599b1/projects/FrozenRoPE/FrozenRoPE`,
+**Shared folder:** with the checkout anywhere under `/projectnb/cs599b1/projects/FrozenRoPE/` (normally `<user>/FrozenRoPE`),
 `env.sh` takes code, data, RULER, nltk, the uv Python (and `hf_home/` if copied) from
 `/projectnb/cs599b1/projects/FrozenRoPE`; caches, wandb and tmp stay in `students/$USER`. Set
 `POSEXT_SHARED_ROOT` to override (empty = student layout). Hand-submitted `.qsub` jobs run in the
@@ -273,7 +280,7 @@ matplotlib comes from `uv run --with`, so it is not a project dependency:
 
 ```bash
 uv run --with matplotlib python -m posext.plot_training outputs/sweeps/temp_*            # panel per sweep
-uv run --with matplotlib python -m posext.plot_training logs/train_8576388.log ...       # train.qsub logs
+uv run --with matplotlib python -m posext.plot_training logs/train_<job>.log ...         # train.qsub logs
 ```
 
 Writes `outputs/plots/<name>/`: `loss.png`, `grad_norm.png`, `compare.png` (each sweep's selected
@@ -283,8 +290,8 @@ setting), `validation.png` + `val_curves.csv` (in-training val NLL = val loss, a
 Run it on SCC, or copy the sweeps' `logs/` + `results/` JSON files locally first (no checkpoints needed).
 
 ```bash
-# All RQ4 overnight sweeps once they finish:
-uv run --with matplotlib python -m posext.plot_training outputs/sweeps/rq4_* --name rq4
+# All sweeps of one queue date once they finish:
+uv run --with matplotlib python -m posext.plot_training outputs/sweeps/d1214_* --name d1214
 ```
 
 **Testing the pipeline before a real overnight run.** Each tier catches what the previous one can't:
@@ -321,8 +328,9 @@ uv run --with matplotlib python -m posext.plot_training outputs/sweeps/rq4_* --n
 
 ```
 posext/           # model, data, train, eval, baselines
-configs/rq1/      # one YAML per RQ1 cell
-scripts/scc/      # qsub templates
+configs/          # rq1/, rq3/, rq4/ (one YAML per cell), archive/ (old runs)
+scripts/scc/      # qsub scripts, pipeline, queue script
 tests/            # identity + plumbing tests (CPU)
-Documentation/    # proposal + papers
+results/          # sweeps/ (test JSONs + logs), midway/ (Nov 2026 results)
+Documentation/    # proposal, plans, analyses, papers; archive/ = superseded
 ```

@@ -1,5 +1,7 @@
 # Experiment Plan
 
+> **Outdated (superseded 2026-12-14).** Arm list replaced by `next_steps_plan.md` and `scripts/scc/queue_experiment_plan.sh` (no PoSE arm, adds DaRoPE and seeds). Kept as a record; do not act on it. Current plan: `next_steps_plan.md`.
+
 Some of these have been trained in the correct data setting, others not. Some have been trained in the correct data setting but we did not do validation with RULER or testing with it. In the end we want the following.
 
 YaRN below means YaRN or PI
