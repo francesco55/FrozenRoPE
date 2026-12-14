@@ -52,7 +52,11 @@ fi
 export POSEXT_SHARED_ROOT
 # Code, data, RULER, nltk and the uv Python come from the shared folder when there is one.
 _posext_assets="${POSEXT_SHARED_ROOT:-$POSEXT_STUDENT_ROOT}"
-export POSEXT_ROOT="${POSEXT_ROOT:-${_posext_assets}/FrozenRoPE}"
+# Default: the checkout this env.sh belongs to, so several checkouts can share the project folder
+# (e.g. projects/FrozenRoPE/<user>/FrozenRoPE), each with its own .venv, outputs/ and logs/.
+# Same path as before for the single shared checkout and for students/<user>/FrozenRoPE.
+_posext_here="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd -P)"
+export POSEXT_ROOT="${POSEXT_ROOT:-${_posext_here:-${_posext_assets}/FrozenRoPE}}"
 
 # Model cache: shared copy if it was made (optional, 23 GB), else your own.
 if [[ -n "$POSEXT_SHARED_ROOT" && -d "${POSEXT_SHARED_ROOT}/hf_home" ]]; then
