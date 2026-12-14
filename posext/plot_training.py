@@ -4,7 +4,7 @@
     uv run --with matplotlib python -m posext.plot_training outputs/sweeps/temp_*
     uv run --with matplotlib python -m posext.plot_training outputs/sweeps/temp_head_* --name head
     # standalone training jobs (scripts/scc/train.qsub logs)
-    uv run --with matplotlib python -m posext.plot_training logs/train_8576388.log logs/train_8576389.log
+    uv run --with matplotlib python -m posext.plot_training results/midway/logs/train_8576388.log results/midway/logs/train_8576389.log
 
 Writes to outputs/plots/<name>/ (gitignored; change with --out):
   loss.png       training loss vs step, one panel per sweep (shared y), selected setting in bold
@@ -38,6 +38,8 @@ import statistics
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from posext.utils import read_json
 
 # Validated categorical palette in fixed order (same as the course HW plots); text/grid stay neutral.
 PALETTE = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#4a3aa7", "#e34948"]
@@ -104,10 +106,6 @@ def parse_log(text: str) -> list[dict[str, Any]]:
     return runs
 
 
-def _read_json(path: Path) -> Any:
-    return json.loads(path.read_text()) if path.is_file() else None
-
-
 def _merge(run: Run, segment: dict[str, Any]) -> None:
     run.total_steps = segment["total"] or run.total_steps
     run.regime, run.seq_len = segment["regime"], segment["seq_len"]
@@ -138,7 +136,7 @@ def _attach_test_results(runs: dict[str, Run], results_dir: Path) -> None:
         name = path.stem[len("test_ppl_") :]
         if name not in runs:
             continue
-        data = _read_json(path) or {}
+        data = read_json(path) or {}
         lengths = data.get("lengths") or {}
         runs[name].test_ppl = {str(k): float(v["ppl"]) for k, v in lengths.items() if "ppl" in v}
         runs[name].test_nll = {str(k): float(v["nll"]) for k, v in lengths.items() if "nll" in v}
@@ -159,7 +157,7 @@ def _attach_test_results(runs: dict[str, Run], results_dir: Path) -> None:
         if prev is None or rank > prev[0]:
             best_pk[name] = (rank, path)
     for name, (_, path) in best_pk.items():
-        data = _read_json(path) or {}
+        data = read_json(path) or {}
         by = data.get("by_length") or {}
         if by:
             runs[name].test_passkey = {str(k): float(v) for k, v in by.items()}
@@ -169,11 +167,11 @@ def _attach_test_results(runs: dict[str, Run], results_dir: Path) -> None:
 
 def load_sweep(sweep_dir: Path) -> list[Run]:
     """Runs of a pipeline sweep (outputs/sweeps/<name>): logs + plan + selection + val/test results."""
-    plan = _read_json(sweep_dir / "plan.json")
+    plan = read_json(sweep_dir / "plan.json")
     if plan is None:
         raise FileNotFoundError(f"{sweep_dir} has no plan.json (not a pipeline sweep?)")
     group = plan["name"]
-    selection = _read_json(sweep_dir / "selection.json") or {}
+    selection = read_json(sweep_dir / "selection.json") or {}
     best = (selection.get("best") or {}).get("name")
     runs: dict[str, Run] = {}
     for v in plan["variants"]:
@@ -182,13 +180,13 @@ def load_sweep(sweep_dir: Path) -> list[Run]:
         label = v["name"].split("__", 1)[1] if "__" in v["name"] else v["name"]
         run = Run(group=group, name=v["name"], label=label, selected=v["name"] == best)
         run_dir = sweep_dir / "runs" / v["name"]  # = plan's run_dir; works on a copied sweep dir too
-        ppl = _read_json(run_dir / "val_ppl.json")
+        ppl = read_json(run_dir / "val_ppl.json")
         if ppl:
             run.val_ppl = {k: s["ppl"] for k, s in ppl["lengths"].items()}
-        pk = _read_json(run_dir / "val_passkey.json")
+        pk = read_json(run_dir / "val_passkey.json")
         if pk:
             run.val_passkey = pk["accuracy"]
-        summary = _read_json(run_dir / "train_summary.json")
+        summary = read_json(run_dir / "train_summary.json")
         if summary:
             run.gpu = (summary.get("gpu_name") or "").replace("NVIDIA ", "") or None
             run.minutes = summary["seconds"] / 60

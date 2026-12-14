@@ -66,6 +66,7 @@ from typing import Any
 import yaml
 
 from posext.config import config_from_dict, load_raw_config
+from posext.utils import read_json
 
 logger = logging.getLogger("posext.pipeline")
 
@@ -528,10 +529,6 @@ def _write_json(path: Path, obj: Any) -> None:
     tmp.replace(path)
 
 
-def _read_json(path: Path) -> Any:
-    return json.loads(path.read_text()) if path.is_file() else None
-
-
 def _ppl_args(plan: dict[str, Any], split: str) -> list[str]:
     ev = plan["eval"]
     n = ev.get("test_ppl_max_sequences") if split == "test" else None
@@ -574,7 +571,7 @@ def stage_variant(sweep_dir: Path, index: int, *, run: Callable[[list[str]], Non
         run(_py("posext.eval.passkey", *model_args(v), *_passkey_args(plan, seed), "--out", str(out)))
     if plan["eval"].get("ruler_val"):
         out = run_dir / "val_ruler.json"
-        done = _read_json(out)
+        done = read_json(out)
         if done is None or not done.get("complete"):  # resumes from its prediction files
             run(_ruler_cmd(plan, v, "validation", run_dir / "ruler_val", out,
                            ruler_tasks(plan), ruler_lengths(plan)))
@@ -659,8 +656,8 @@ def stage_select(sweep_dir: Path) -> dict[str, Any]:
     rows, missing = [], []
     for v in plan["variants"]:
         run_dir = Path(v["run_dir"])
-        ppl, pk = _read_json(run_dir / "val_ppl.json"), _read_json(run_dir / "val_passkey.json")
-        rv = _read_json(run_dir / "val_ruler.json") if ruler_length else None
+        ppl, pk = read_json(run_dir / "val_ppl.json"), read_json(run_dir / "val_passkey.json")
+        rv = read_json(run_dir / "val_ruler.json") if ruler_length else None
         if rv is not None and not rv.get("complete"):
             rv = None  # the variant job hit its wall time mid-RULER: partial, not comparable
         if ppl is None or pk is None or (need_ruler and rv is None):
@@ -712,7 +709,7 @@ def stage_select(sweep_dir: Path) -> dict[str, Any]:
 
 
 def _best(sweep_dir: Path) -> dict[str, Any]:
-    sel = _read_json(Path(sweep_dir) / "selection.json")
+    sel = read_json(Path(sweep_dir) / "selection.json")
     if sel is None:
         raise SystemExit(f"No {sweep_dir}/selection.json: the select stage did not finish")
     return sel["best"]
@@ -773,7 +770,7 @@ def retest(args: argparse.Namespace, *, qsub: Callable[[list[str]], str] = run_q
     submitted: dict[str, str] = {}
     for sweep_dir in args.sweep_dirs:
         plan = load_plan(sweep_dir)
-        sel = _read_json(Path(sweep_dir) / "selection.json")
+        sel = read_json(Path(sweep_dir) / "selection.json")
         select_job = (plan.get("jobs") or {}).get("select")
         hold = [select_job] if select_job and queued(select_job) else []
         if sel is None and not hold:
@@ -842,7 +839,7 @@ def stage_ruler(sweep_dir: Path, index: int, *, run: Callable[[list[str]], None]
     pred_dir = _ruler_pred_dir(sweep_dir, best["name"])
     suffix = f"{length}_{tasks[0]}" if plan["eval"].get("ruler_split_tasks") else str(length)
     out = pred_dir / f"result_{suffix}.json"
-    done = _read_json(out)
+    done = read_json(out)
     if done is not None and done.get("complete"):
         logger.info("RULER @ %d already complete: %s", length, out)
         return
@@ -898,7 +895,7 @@ def status(sweep_dir: Path) -> str:
     """Human-readable progress of a sweep."""
     plan = load_plan(sweep_dir)
     length = str(plan["selection"]["ppl_length"])
-    sel = _read_json(Path(sweep_dir) / "selection.json")
+    sel = read_json(Path(sweep_dir) / "selection.json")
     best = sel["best"]["name"] if sel else None
     rl = plan["selection"].get("ruler_length")
     lines = [f"Sweep {plan['name']}  (submitted {plan.get('submitted', '-')}, jobs {plan.get('jobs', {})})",
@@ -908,7 +905,7 @@ def status(sweep_dir: Path) -> str:
         run_dir = Path(v["run_dir"])
         trained = "yes" if (run_dir / "train_summary.json").is_file() else (
             "partial" if (run_dir / "train_state.pt").is_file() else "-")
-        ppl, pk = _read_json(run_dir / "val_ppl.json"), _read_json(run_dir / "val_passkey.json")
+        ppl, pk = read_json(run_dir / "val_ppl.json"), read_json(run_dir / "val_passkey.json")
         ppl_s = f"{ppl['lengths'][length]['ppl']:.3f}" if ppl else "-"
         pk_s = f"{pk['accuracy']:.3f}" if pk else "-"
         pk_long = pk["by_length"].get(length) if pk else None
@@ -916,7 +913,7 @@ def status(sweep_dir: Path) -> str:
         mark = "  <- selected" if v["name"] == best else ""
         ruler_s = ""
         if rl:  # val RULER average at the selection length; * = partial (job hit its wall time)
-            rv = _read_json(run_dir / "val_ruler.json")
+            rv = read_json(run_dir / "val_ruler.json")
             got = (rv.get("avg_by_length") or {}).get(str(rl)) if rv else None
             cell = "-" if got is None else f"{got:.2f}" + ("" if rv.get("complete") else "*")
             ruler_s = f" {cell:>11s}"
@@ -925,7 +922,7 @@ def status(sweep_dir: Path) -> str:
         paths = test_paths(plan, best)
         lines.append(f"\nTest results for {best}:")
         for key, path in paths.items():
-            res = _read_json(path)
+            res = read_json(path)
             try:
                 if res is None and key == "ruler_depth":
                     summary = "pending (written by ruler_merge; backfill: pipeline ruler_depth <sweep>)"
@@ -952,7 +949,7 @@ def status(sweep_dir: Path) -> str:
             lines.append(f"  {key:8s} {summary}   ({path})")
         extra = sorted(Path(plan["results_dir"]).glob(f"test_passkey_*_{best}.json"))
         for path in [x for x in extra if x != paths["passkey"]]:
-            res = _read_json(path)
+            res = read_json(path)
             n = path.name[len("test_passkey_"):-len(f"_{best}.json")]
             try:
                 lines.append(f"  passkey {n}: acc={res['accuracy']:.3f}  (n={res['n']})  by length {res['by_length']}")

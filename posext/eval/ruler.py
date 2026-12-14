@@ -59,6 +59,7 @@ from typing import Any
 import yaml
 
 from posext.models.build import DEFAULT_MODEL
+from posext.utils import read_json
 
 logger = logging.getLogger("posext.eval.ruler")
 
@@ -174,10 +175,6 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
                 continue
             raise
     return rows
-
-
-def _read_json(path: Path) -> Any:
-    return json.loads(Path(path).read_text()) if Path(path).exists() else None
 
 
 def _write_json(path: Path, obj: Any) -> None:
@@ -393,7 +390,7 @@ def prepare_ruler(
                 commit=commit, task=task, length=length, split=split,
                 num_samples=num_samples, tokenizer=tokenizer, spec=specs[task],
             )
-            if not force and path.is_file() and _read_json(_meta_path(path)) == meta:
+            if not force and path.is_file() and read_json(_meta_path(path)) == meta:
                 logger.info("RULER data up to date: %s", path)
                 paths.append(path)
                 continue
@@ -435,7 +432,7 @@ def load_ruler_data(
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Samples + metadata of a prepared file; fails if it is missing or from the wrong seed."""
     path = data_file(data_root, length, task, split)
-    meta = _read_json(_meta_path(path))
+    meta = read_json(_meta_path(path))
     if not path.is_file() or meta is None:
         raise FileNotFoundError(
             f"No RULER data at {path}. Run: python -m posext.eval.ruler prepare --split {split}"
@@ -552,7 +549,7 @@ def run_ruler(
             pred_meta = {**meta, "n_expected": len(rows), "max_new_tokens": budget, "model": model_info}
             pf = _pred_file(pred_dir, length, task)
             pf.parent.mkdir(parents=True, exist_ok=True)
-            old_meta = _read_json(_meta_path(pf))
+            old_meta = read_json(_meta_path(pf))
             if pf.exists():
                 kept = _check_pred_meta(old_meta, pred_meta, pf)
                 if kept is None:
@@ -642,7 +639,7 @@ def compare_predictions(
             common_idx = sorted(set(ra) & set(rb))
             if not common_idx:
                 continue
-            metric = METRICS[_read_json(_meta_path(a))["base_task"]]
+            metric = METRICS[read_json(_meta_path(a))["base_task"]]
             refs = [ra[i]["outputs"] for i in common_idx]
             same = sum(ra[i]["pred"] == rb[i]["pred"] for i in common_idx)
             out["cells"][f"{length}/{task}"] = {
@@ -678,7 +675,7 @@ def score_ruler(
         scores[L], counts[L], nulls[L] = {}, {}, {}
         for task in tasks:
             pf = _pred_file(pred_dir, length, task)
-            meta = _read_json(_meta_path(pf))
+            meta = read_json(_meta_path(pf))
             if meta is None or not pf.exists():
                 logger.warning("No predictions for %s @ %d in %s", task, length, pred_dir)
                 complete = False

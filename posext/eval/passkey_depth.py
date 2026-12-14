@@ -33,7 +33,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from posext.eval.ruler_depth import wilson
+from posext.eval.ruler_depth import rate
 
 VERSION = 1
 KINDS = ("near_miss", "other_number", "filler", "other_text")
@@ -85,11 +85,6 @@ def classify(key: str, generation: str) -> dict[str, Any]:
     return {"kind": "near_miss", "subtype": sub, "value": got}
 
 
-def _rate(k: int, n: int) -> dict[str, Any]:
-    lo, hi = wilson(k, n)
-    return {"k": k, "n": n, "pct": round(100 * k / n, 2) if n else None, "ci_low": lo, "ci_high": hi}
-
-
 def analyze(result: dict[str, Any], *, max_examples: int = 3) -> dict[str, Any]:
     """Depth analysis of one passkey result dict (needs `details`)."""
     rows = result.get("details")
@@ -105,7 +100,7 @@ def analyze(result: dict[str, Any], *, max_examples: int = 3) -> dict[str, Any]:
         "seed": result.get("seed"),
         "prompt_version": result.get("prompt_version"),
         "n": len(rows),
-        "accuracy": _rate(len(rows) - n_wrong, len(rows)),
+        "accuracy": rate(len(rows) - n_wrong, len(rows)),
         "n_wrong": n_wrong,
         "status": "all_correct" if n_wrong == 0 else ("all_wrong" if n_wrong == len(rows) else "mixed"),
         "lengths": lengths,
@@ -124,7 +119,7 @@ def analyze(result: dict[str, Any], *, max_examples: int = 3) -> dict[str, Any]:
             cw = [(r, e) for r, e in classified if r["length"] == L and r["depth"] == dp]
             k = len(cell) - len(cw)
             cells.append({
-                "length": L, "depth": dp, **_rate(k, len(cell)),
+                "length": L, "depth": dp, **rate(k, len(cell)),
                 "n_wrong": len(cw),
                 "share_of_wrong_pct": round(100 * len(cw) / n_wrong, 2) if n_wrong else None,
                 "status": "all_correct" if not cw else ("all_wrong" if k == 0 else "mixed"),
@@ -137,7 +132,7 @@ def analyze(result: dict[str, Any], *, max_examples: int = 3) -> dict[str, Any]:
         for v in values:
             cell = [r for r in rows if r[field] == v]
             cw = [(r, e) for r, e in classified if r[field] == v]
-            res[str(v)] = {**_rate(len(cell) - len(cw), len(cell)), "n_wrong": len(cw),
+            res[str(v)] = {**rate(len(cell) - len(cw), len(cell)), "n_wrong": len(cw),
                            "share_of_wrong_pct": round(100 * len(cw) / n_wrong, 2) if n_wrong else None,
                            "kinds": kinds_of(cw)}
         return res

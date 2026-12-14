@@ -37,6 +37,8 @@ from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any
 
+from posext.utils import read_json
+
 PALETTE = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#4a3aa7", "#e34948",
            "#8c564b", "#17a2b8", "#7f7f7f", "#b5bd00"]
 INK, MUTED, GRID = "#1a1a19", "#6b6a63", "#e6e5df"
@@ -61,13 +63,9 @@ def human_pct(frac: float) -> str:
     return f"{frac * 100:.2g}%" if frac < 0.995 else "100%"
 
 
-def _read_json(path: Path) -> Any:
-    return json.loads(path.read_text()) if path.is_file() else None
-
-
 def run_cost(run_dir: Path) -> dict[str, Any]:
     """Trainable parameters and GPU-hours of one run (zeros for training-free variants)."""
-    summary = _read_json(Path(run_dir) / "train_summary.json")
+    summary = read_json(Path(run_dir) / "train_summary.json")
     if summary is None:
         return {"trainable_parameters": 0, "gpu_hours": 0.0, "gpu_name": None, "tokens_seen": 0,
                 "cost_source": "training-free"}
@@ -89,11 +87,11 @@ def run_cost(run_dir: Path) -> dict[str, Any]:
 def sweep_row(sweep_dir: Path) -> dict[str, Any]:
     """One row: the selected variant's cost and test results (missing parts listed in `missing`)."""
     sweep_dir = Path(sweep_dir)
-    plan = _read_json(sweep_dir / "plan.json")
+    plan = read_json(sweep_dir / "plan.json")
     if plan is None:
         raise SystemExit(f"{sweep_dir}: no plan.json (not a pipeline sweep)")
     row: dict[str, Any] = {"sweep": plan["name"], "missing": []}
-    sel = _read_json(sweep_dir / "selection.json")
+    sel = read_json(sweep_dir / "selection.json")
     if sel is None:
         row["missing"].append("selection")
         return row
@@ -104,7 +102,7 @@ def sweep_row(sweep_dir: Path) -> dict[str, Any]:
     row["n_variants"] = len(plan["variants"])
 
     results = Path(plan["results_dir"])
-    ruler = _read_json(results / f"test_ruler_{best['name']}.json")
+    ruler = read_json(results / f"test_ruler_{best['name']}.json")
     if ruler is None or not ruler.get("complete"):
         row["missing"].append("test RULER" if ruler is None else "test RULER (incomplete)")
     if ruler is not None:
@@ -114,13 +112,13 @@ def sweep_row(sweep_dir: Path) -> dict[str, Any]:
         for length, tasks in (ruler.get("scores") or {}).items():
             for task, value in tasks.items():
                 row[f"ruler:{task}@{length}"] = value
-    passkey = _read_json(results / f"test_passkey_{best['name']}.json")
+    passkey = read_json(results / f"test_passkey_{best['name']}.json")
     if passkey is None:
         row["missing"].append("test passkey")
     else:
         for length, value in (passkey.get("by_length") or {}).items():
             row[f"passkey@{length}"] = value
-    ppl = _read_json(results / f"test_ppl_{best['name']}.json")
+    ppl = read_json(results / f"test_ppl_{best['name']}.json")
     if ppl is None:
         row["missing"].append("test PPL")
     else:
