@@ -147,9 +147,39 @@ def test_config_round_trip() -> None:
 
 
 def test_darope_eps_guard() -> None:
-    """darope.eps >= 0.5/L would clip positions inside L, so it is rejected."""
+    """darope.eps >= 0.5/L would clip positions inside L, so it is rejected (L = coordinate length)."""
     with pytest.raises(ValueError, match="eps"):
         make_posext({"mode": "darope", "darope": {"eps": 0.5 / NATIVE_LEN}})
+    with pytest.raises(ValueError, match="eps"):
+        make_posext({"mode": "darope_temp", "darope": {"eps": 1e-4, "length": 10_000}})
+
+
+@torch.no_grad()
+def test_darope_temp_init_from_yarn_scales_queries_only() -> None:
+    """darope_temp + init_from_yarn: DaRoPE's angles unchanged, query scale f^2 at every length."""
+    f2 = (0.1 * math.log(4.0) + 1.0) ** 2
+    base = PositionalEncoding(PosConfig.from_dict({"mode": "darope"}), **OLMO)
+    temp = PositionalEncoding(PosConfig.from_dict({"mode": "darope_temp", "init_from_yarn": True}), **OLMO)
+    pos = torch.tensor([[0, 100, 4095, 4096, 16_383]])
+    x = torch.randn(1, 5, OLMO["hidden_size"])
+    ref, out = base(3, pos, x), temp(3, pos, x, pos[0])
+    assert torch.equal(out.cos, ref.cos) and torch.equal(out.sin, ref.sin)
+    assert torch.allclose(out.q_scale, torch.full_like(out.q_scale, f2))
+
+
+@torch.no_grad()
+def test_darope_coordinate_length() -> None:
+    """At init the slow-band coordinate is m + 0.5 below the coordinate length and saturates above.
+
+    Native length: positions 4096 and 16383 get the same slow-band angles. Length 4L: they differ.
+    """
+    pos = torch.tensor([[4096, 16_383]])
+    x = torch.randn(1, 2, OLMO["hidden_size"])
+    slow = slow_band_mask(rope_inv_freq(128, 500_000.0), 4096)
+    for length, same in ((None, True), (4 * 4096, False)):
+        pe = PositionalEncoding(PosConfig.from_dict({"mode": "darope", "darope": {"length": length}}), **OLMO)
+        cos = pe(0, pos, x).cos[0, :, :, :64][..., slow]  # (H, T, slow bands)
+        assert torch.allclose(cos[:, 0], cos[:, 1], atol=1e-4) == same
 
 
 @pytest.mark.parametrize("pos", [{"mode": "darope", "darope": {"eps": 1e-4}},
@@ -183,6 +213,7 @@ def test_rope_scaling_must_be_none() -> None:
          {"a": (16, 16, 64), "log_tau": (16, 16)}),
         ({"mode": "learned_freq_temp"}, {"a": (16, 16, 64), "tau": (16, 16), "gamma": (16, 16)}),
         ({"mode": "darope"}, {"w": (16, 16, 2048), "alpha": (16, 16)}),
+        ({"mode": "darope_temp"}, {"w": (16, 16, 2048), "alpha": (16, 16), "tau": (16, 16), "gamma": (16, 16)}),
     ],
 )
 def test_parameter_shapes_at_olmo2_size(pos: dict, expected: dict) -> None:

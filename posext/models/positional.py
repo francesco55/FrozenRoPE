@@ -31,7 +31,7 @@ import torch
 from torch import nn
 
 # Allowed values for the string-valued config fields.
-MODES = ("none", "pi", "yarn", "learned_freq", "learned_freq_temp", "darope")
+MODES = ("none", "pi", "yarn", "learned_freq", "learned_freq_temp", "darope", "darope_temp")
 GRANULARITIES = ("shared", "layer", "head")
 TEMP_FORMS = ("constant", "adascale")
 LENGTH_SOURCES = ("tokens", "positions")
@@ -66,7 +66,7 @@ class YarnConfig:
 
 @dataclass
 class TempConfig:
-    """Per-head query temperature for `learned_freq_temp`."""
+    """Per-head query temperature for `learned_freq_temp` and `darope_temp`."""
 
     form: str = "adascale"
     # What "length" means for AdaScale. Following AdaRoPE, the length is per query:
@@ -93,6 +93,10 @@ class TempConfig:
 class DaRoPEConfig:
     """DaRoPE slow-band coordinate settings."""
 
+    # Length of the coordinate, the L in c = L * sigmoid(...) and beta = logit((m + 0.5) / L).
+    # None -> native length (positions >= native L saturate at init). A larger value (e.g. 4L)
+    # keeps every position up to it distinct; at init the model is then stock RoPE up to it.
+    length: int | None = None
     # Clip for (m + 0.5) / L. Must be < 0.5 / L, otherwise positions inside L get clipped and
     # the model is no longer identical to stock at initialization.
     eps: float = 1e-5
@@ -144,6 +148,16 @@ class PosConfig:
     def learns_freq(self) -> bool:
         """Whether this mode has learned frequency scales `a`."""
         return self.mode in ("learned_freq", "learned_freq_temp")
+
+    @property
+    def has_temp(self) -> bool:
+        """Whether this mode has a per-head query temperature."""
+        return self.mode in ("learned_freq_temp", "darope_temp")
+
+    @property
+    def is_darope(self) -> bool:
+        """Whether this mode uses the DaRoPE slow-band coordinate."""
+        return self.mode in ("darope", "darope_temp")
 
 
 # --------------------------------------------------------------------------------------
@@ -247,7 +261,7 @@ class PositionalEncoding(nn.Module):
       learned_freq*: `a`        (1, 1, F) shared | (n_layers, 1, F) layer | (n_layers, H, F) head
       temp constant: `log_tau`  (n_layers, H)
       temp adascale: `tau`, `gamma` (n_layers, H)
-      darope:        `w` (n_layers, H, hidden), `alpha` (n_layers, H)
+      darope*:       `w` (n_layers, H, hidden), `alpha` (n_layers, H)
     where F = head_dim / 2 is the number of rotary bands.
     """
 
@@ -272,12 +286,13 @@ class PositionalEncoding(nn.Module):
         n_bands = head_dim // 2
 
         # Sanity checks on the configuration.
-        per_head = pos.mode == "darope" or (pos.learns_freq and pos.granularity == "head")
+        per_head = pos.is_darope or (pos.learns_freq and pos.granularity == "head")
         if per_head and n_kv_heads != n_heads:
             raise NotImplementedError("Per-head positional modes assume no GQA (n_kv_heads == n_heads).")
-        if pos.mode == "darope" and not pos.darope.eps < 0.5 / native_len:
+        if pos.is_darope and not pos.darope.eps < 0.5 / (pos.darope.length or native_len):
+            coord_len = pos.darope.length or native_len
             raise ValueError(
-                f"darope.eps={pos.darope.eps} must be < 0.5/L={0.5 / native_len:.3g} "
+                f"darope.eps={pos.darope.eps} must be < 0.5/L={0.5 / coord_len:.3g} "
                 "so that positions inside L are not clipped."
             )
 
@@ -294,13 +309,13 @@ class PositionalEncoding(nn.Module):
             rows = {"shared": 1, "layer": n_layers, "head": n_layers}[pos.granularity]
             cols = n_heads if pos.granularity == "head" else 1
             self.a = nn.Parameter(torch.zeros(rows, cols, n_bands, dtype=torch.float32))
-        if pos.mode == "learned_freq_temp":
+        if pos.has_temp:
             if pos.temp.form == "constant":
                 self.log_tau = nn.Parameter(torch.zeros(n_layers, n_heads, dtype=torch.float32))
             else:
                 self.tau = nn.Parameter(torch.ones(n_layers, n_heads, dtype=torch.float32))
                 self.gamma = nn.Parameter(torch.zeros(n_layers, n_heads, dtype=torch.float32))
-        if pos.mode == "darope":
+        if pos.is_darope:
             self.w = nn.Parameter(torch.zeros(n_layers, n_heads, hidden_size, dtype=torch.float32))
             self.alpha = nn.Parameter(torch.ones(n_layers, n_heads, dtype=torch.float32))
         self.reset_parameters()
@@ -337,7 +352,9 @@ class PositionalEncoding(nn.Module):
         """Initialize so that the model equals the stock model (or YaRN, if init_from_yarn).
 
         For `learned_freq` (no temperature parameters) init_from_yarn sets the frequencies only;
-        YaRN's attention factor cannot be represented there.
+        YaRN's attention factor cannot be represented there. For `darope_temp` it sets the
+        temperature only (DaRoPE has no YaRN frequencies), so the model equals `darope` at init
+        with logits multiplied by f^2.
         """
         if self.pos.learns_freq:
             if self.pos.init_from_yarn:
@@ -345,7 +362,7 @@ class PositionalEncoding(nn.Module):
                 self.a.copy_((self.yarn_inv_freq / self.inv_freq).log().expand_as(self.a))
             else:
                 self.a.zero_()
-        if self.pos.mode == "learned_freq_temp":
+        if self.pos.has_temp:
             # init_from_yarn also starts at YaRN's attention scaling, so the model equals `yarn`
             # mode at step 0: YaRN multiplies cos/sin by f (queries and keys), i.e. logits by f^2,
             # which a query-only scale of f^2 reproduces exactly. Otherwise the scale is 1 (stock).
@@ -355,7 +372,7 @@ class PositionalEncoding(nn.Module):
             else:
                 self.tau.fill_(1.0 / scale)  # with gamma = 0, lambda = 1 / tau at every length
                 self.gamma.zero_()
-        if self.pos.mode == "darope":
+        if self.pos.is_darope:
             self.w.zero_()  # no content term
             self.alpha.fill_(1.0)  # sigmoid(logit(p)) = p, so the coordinate is m + 0.5
 
@@ -395,7 +412,7 @@ class PositionalEncoding(nn.Module):
             # angle[b, h, t, j] = position[b, t] * theta[h, j]  -> (B, 1 or H, T, F)
             angles = pos[:, None, :, None] * self.layer_inv_freq(layer_idx)[None, :, None, :]
 
-            if self.pos.mode == "darope":
+            if self.pos.is_darope:
                 angles = self._darope_angles(layer_idx, position_ids, hidden_states, angles)
 
             # Duplicate the F band angles to the full head_dim (HF half-split layout).
@@ -406,7 +423,7 @@ class PositionalEncoding(nn.Module):
                 cos, sin = cos * factor, sin * factor
 
             q_scale = None
-            if self.pos.mode == "learned_freq_temp":
+            if self.pos.has_temp:
                 q_scale = self._query_scale(layer_idx, position_ids, cache_position)
         return RotaryOutput(cos=cos, sin=sin, q_scale=q_scale)
 
@@ -420,7 +437,7 @@ class PositionalEncoding(nn.Module):
         """Replace the position on slow bands with c_h(x_m) = L * sigmoid(w_h.x~_m + alpha_h * beta_m)."""
         if hidden_states is None:
             raise ValueError("darope mode needs the attention input hidden_states")
-        L, eps = self.native_len, self.pos.darope.eps
+        L, eps = self.pos.darope.length or self.native_len, self.pos.darope.eps
         x = hidden_states.float()
         if self.pos.darope.rms_norm_input:
             # OLMo-2's attention input is the un-normalized residual stream; normalize its scale.
@@ -438,7 +455,7 @@ class PositionalEncoding(nn.Module):
     def _query_scale(
         self, layer_idx: int, position_ids: torch.Tensor, cache_position: torch.Tensor | None
     ) -> torch.Tensor:
-        """Per-head query multiplier for `learned_freq_temp` (constant or AdaScale)."""
+        """Per-head query multiplier for the temperature modes (constant or AdaScale)."""
         if self.pos.temp.form == "constant":
             return self.log_tau[layer_idx].float().exp()[None, :, None, None]  # (1, H, 1, 1)
         # AdaScale: lambda_h(L_i) = (1 / tau_h) * ln(1 + max(L_i, L_ref) / L_ref) ** gamma_h.

@@ -133,7 +133,7 @@ def positions_as_length_source(model) -> Iterator[None]:
     """
     posext = getattr(getattr(model, "model", None), "posext", None)
     pos = getattr(posext, "pos", None)
-    if pos is None or pos.mode != "learned_freq_temp" or pos.temp.form != "adascale":
+    if pos is None or not pos.has_temp or pos.temp.form != "adascale":
         yield
         return
     old = pos.temp.length_source
