@@ -1,5 +1,7 @@
 # Running jobs on SCC
 
+> **Archived 2026-12-14.** Superseded: full FT now trains fp32 master weights (the bf16 path below is invalid), checkouts are per user (`projects/FrozenRoPE/<user>/FrozenRoPE`), sweeps use dated prefixes (`d1214_*`). See README and `next_steps_plan.md`.
+
 ## Before you start (state as of 2026-12-02)
 
 - **Goal:** `1202ExperimentPlan.md`: 7 arms (PosExt only; LoRA Q/K, LoRA all-linear and full FT,
