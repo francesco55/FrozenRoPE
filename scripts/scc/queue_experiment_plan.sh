@@ -72,12 +72,13 @@ ARMS=(
   "${PREFIX}_lora_qk_pos|configs/rq4/lora_temp_head_yarn.yaml|--sweep lora.lr=1e-4,3e-4"
   "${PREFIX}_lora_all_yarn|configs/rq4/lora_all_yarn_tuned.yaml|--sweep lora.lr=1e-4,3e-4"
   "${PREFIX}_lora_all_pos|configs/rq4/lora_all_temp_head_yarn.yaml|--sweep lora.lr=1e-4,3e-4"
-  # Full FT with fp32 master weights (2026-12-14). Grid moved down a half-decade: the bf16 runs picked
-  # 3e-5 only because most updates rounded away; with real updates and batch 1, 3e-5 is the upper end.
-  # Training is ~20-30 min (bf16 run: 19 min on an L40S), so a 3-point grid is cheap.
-  "${PREFIX}_fft_yarn|configs/rq4/fft_yarn_tuned.yaml|--sweep train.lr=3e-6,1e-5,3e-5 --train-hours 4 --gpu-memory 48G"
+  # Full FT with fp32 master weights (2026-12-14). 4-point grid: the bf16 runs froze large weights but
+  # updated small ones fully, and 3e-5 won at the top edge every time (argues upward, 1e-4); real updates
+  # at batch 1 with constant lr and no warmup may instead want less (3e-6). Training is ~20-30 min
+  # (bf16 run: 19 min on an L40S), so the extra points cost mostly validation RULER.
+  "${PREFIX}_fft_yarn|configs/rq4/fft_yarn_tuned.yaml|--sweep train.lr=3e-6,1e-5,3e-5,1e-4 --train-hours 4 --gpu-memory 48G"
   # fft_pos as in xpt3_fft_pos (tuned-YaRN init, positional lr 3e-3); optional, not in the trimmed set.
-  "${PREFIX}_fft_pos|configs/rq4/fft_temp_head_yarn.yaml|--sweep train.lr_backbone=3e-6,1e-5,3e-5 --sweep train.lr=3e-3 ${TUNED_INIT} --train-hours 4 --gpu-memory 48G"
+  "${PREFIX}_fft_pos|configs/rq4/fft_temp_head_yarn.yaml|--sweep train.lr_backbone=3e-6,1e-5,3e-5,1e-4 --sweep train.lr=3e-3 ${TUNED_INIT} --train-hours 4 --gpu-memory 48G"
   # RQ3 DaRoPE (Documentation/next_steps_plan.md step 1), coordinate length 4L: published + ours
   # (temperature), swept; untrained DaRoPE (native L, train.steps = 0); two alternatives at
   # darope_temp_4L's selected lr: native-L coordinate, temperature started at 1.

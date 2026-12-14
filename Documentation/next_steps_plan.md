@@ -78,17 +78,18 @@ changed. It is not a valid top of the comparison yet.
 
 - [ ] Rerun with fp32 master weights + bf16 autocast (ported 2026-12-14 into `train.full_ft`), as a new sweep
   `d1214_fft_yarn` (not `xp_fft_yarn`: the pipeline would treat that sweep as finished or refuse the new plan).
-- [ ] **lr grid 3e-6 / 1e-5 / 3e-5** (was 1e-5 / 3e-5). The bf16 runs picked 3e-5 only because most updates
-  rounded away: the effective step was far below the nominal lr. With real updates, constant lr, no warmup and
-  batch 1 (16k tokens/step, much noisier than the 2e-5 used by YaRN/PoSE/LongLoRA at large batch), 3e-5 is
-  the upper end and may now forget; 3e-6 covers the low side. Training is cheap (bf16 run: 19 min on an L40S),
-  so the third point costs mostly validation RULER. `--train-hours 4` (was 10).
+- [ ] **lr grid 3e-6 / 1e-5 / 3e-5 / 1e-4** (was 1e-5 / 3e-5; queued 2026-12-14). Two arguments pull opposite
+  ways. Upward: the bf16 bug froze large weights but gave small ones full updates, and 3e-5 won at the top edge
+  every time. Downward: real updates at batch 1 (16k tokens/step, much noisier than the 2e-5 used by
+  YaRN/PoSE/LongLoRA at large batch), constant lr and no warmup may forget at 3e-5. Extend to 3e-4 if 1e-4 wins.
+  Training is cheap (bf16 run: 19 min on an L40S), so each point costs mostly validation RULER.
+  `--train-hours 4` (was 10).
 - [ ] Check that weights move (diff vs base) before trusting the numbers (`logs/smoke_fft32.sh` does this for
   the smoke run; repeat on the selected variant).
 - [ ] `fft_pos` is optional (not in the trimmed set); if run, it uses xpt3's tuned-YaRN init + pos lr 3e-3.
 
 **Disk (fp32 full FT, per variant ≈ 18 GB):** `full.safetensors` ≈ 6 GB (fp32, was 3 GB in bf16) and
-`train_state.pt` ≈ 12 GB (fp32 Adam moments, was 6 GB). One 3-lr sweep ≈ 54 GB, each seed run ≈ 18 GB.
+`train_state.pt` ≈ 12 GB (fp32 Adam moments, was 6 GB). One 4-lr sweep ≈ 72 GB, each seed run ≈ 18 GB.
 Class project quota 5 TB, ~1.16 TB free on 2026-12-14 (shared with the whole class). Clear in this order:
 1. **After a sweep's train stage** (`pipeline status` shows every variant trained): delete every
    `runs/*/train_state.pt`. It is only for resuming; the pipeline skips training when `train_summary.json`
