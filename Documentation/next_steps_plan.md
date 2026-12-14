@@ -29,6 +29,11 @@ whatever it shows.
 
 ## Steps
 
+**Where runs go (2026-12-14):** queued from `/projectnb/cs599b1/projects/FrozenRoPE/fdzeolla/FrozenRoPE`
+(inside the shared folder, team ACLs, separate from the `xp_*` / `xpt3_*` runs in the shared checkout), one
+sweep per arm named with the date it was queued: `PREFIX=d1214` → `d1214_darope_4L`, `d1214_fft_yarn`,
+`d1214_pos_only_s1`, ... Keep the same prefix when resubmitting a killed sweep (a new prefix starts over).
+
 Same protocol for every arm: 500 × 16k PG-19, one epoch, lr picked on RULER val @16k, test on RULER (8 NIAH
 tasks) + passkey + PPL at 4k/8k/16k.
 
@@ -42,12 +47,18 @@ Proposal RQ3: never applied to a pretrained model before.
   both: `darope` as published, and `darope + temp` as our variant.
 - **Frozen, pretrained backbone is our setting.** The paper trains DaRoPE from scratch, so the whole model
   learns the coordinate. We add it to frozen OLMo-2 and train only w, α (+ temperature).
+  This is why our main setting uses coordinate length 4L = 16384: with the paper's native L, the
+  coordinate past 4k gets almost no gradient (~25,000× less than mid-window at init), so a frozen
+  model can only clamp it there. With 4L it starts as stock RoPE and learns a content-aware
+  interpolation.
 
-- [ ] Code: let `darope` take the AdaScale temperature (it is a separate mode now, without temperature).
+- [x] Code (2026-12-14): `darope_temp` mode + `darope.length`. Let `darope` take the AdaScale temperature (it is a separate mode now, without temperature).
   Without one it will probably fail like frequency-only training did (RULER@16k ≈ 1 vs 53).
   Identity test at init (w = 0, α = 1, temperature at the tuned-YaRN start).
-- [ ] Configs: `darope` alone (no temperature) and `darope + temp`; lr sweep.
-- [ ] Baseline: DaRoPE at init, no training (eval only).
+- [x] Configs (`configs/rq3/`), all 4L unless named: `darope_4L` (no temperature) and `darope_temp_4L`,
+  lr 3e-4/1e-3/3e-3; alternatives at darope_temp_4L's selected lr: native L (`darope_temp_native`),
+  τ = 1 start (`darope_temp_4L_tau1`). Not queued yet.
+- [x] Baseline config: DaRoPE at init (native L), no training (`darope_init`, train.steps = 0). Not queued yet.
 - [ ] Check against the proposal's hypothesis: does it help where AdaRoPE loses (multikey_2 @16k: 0.4 vs LoRA 24)?
 
 ## 2. Head analysis
@@ -65,15 +76,44 @@ Proposal RQ3: never applied to a pretrained model before.
 The current full-FT arm trains bf16 weights without fp32 master weights, so only 16–20% of weights ever
 changed. It is not a valid top of the comparison yet.
 
-- [ ] Rerun with fp32 master weights + bf16 autocast (the `feat/rq4-full-ft` implementation). Same lr grid.
-- [ ] Check that weights move (diff vs base) before trusting the numbers.
+- [ ] Rerun with fp32 master weights + bf16 autocast (ported 2026-12-14 into `train.full_ft`), as a new sweep
+  `d1214_fft_yarn` (not `xp_fft_yarn`: the pipeline would treat that sweep as finished or refuse the new plan).
+- [ ] **lr grid 3e-6 / 1e-5 / 3e-5** (was 1e-5 / 3e-5). The bf16 runs picked 3e-5 only because most updates
+  rounded away: the effective step was far below the nominal lr. With real updates, constant lr, no warmup and
+  batch 1 (16k tokens/step, much noisier than the 2e-5 used by YaRN/PoSE/LongLoRA at large batch), 3e-5 is
+  the upper end and may now forget; 3e-6 covers the low side. Training is cheap (bf16 run: 19 min on an L40S),
+  so the third point costs mostly validation RULER. `--train-hours 4` (was 10).
+- [ ] Check that weights move (diff vs base) before trusting the numbers (`logs/smoke_fft32.sh` does this for
+  the smoke run; repeat on the selected variant).
+- [ ] `fft_pos` is optional (not in the trimmed set); if run, it uses xpt3's tuned-YaRN init + pos lr 3e-3.
+
+**Disk (fp32 full FT, per variant ≈ 18 GB):** `full.safetensors` ≈ 6 GB (fp32, was 3 GB in bf16) and
+`train_state.pt` ≈ 12 GB (fp32 Adam moments, was 6 GB). One 3-lr sweep ≈ 54 GB, each seed run ≈ 18 GB.
+Class project quota 5 TB, ~1.16 TB free on 2026-12-14 (shared with the whole class). Clear in this order:
+1. **After a sweep's train stage** (`pipeline status` shows every variant trained): delete every
+   `runs/*/train_state.pt`. It is only for resuming; the pipeline skips training when `train_summary.json`
+   exists, so a resubmit does not retrain. Saves ~12 GB per variant.
+2. **After `select` + test + RULER merge**: delete `full.safetensors` of the non-selected variants (their val
+   JSONs stay). Keep the selected variant's `full.safetensors` until MMLU (step 5) and the head analysis are done.
+3. **Same for FFT seed runs** after their test: `train_state.pt` right away, `full.safetensors` after MMLU.
+4. **Old invalid bf16 FFT sweeps** (shared checkout): `xp_fft_yarn` (17 GB, adithyad's files, so they delete),
+   `xp_fft_pos` (adithyad), `xpt3_fft_pos` (ours) → delete `runs/*/{full.safetensors,train_state.pt}`, keep
+   `results/` JSONs. `xpt_*` (empty, cancelled) can go entirely.
+5. **Smoke leftovers**: `outputs/smoke_fft32/`, `outputs/sweeps/smoke1214_*`, `results/sweeps/smoke1214_*`;
+   scratch `students/fdzeolla/FrozenRoPE_rulercheck/` (7.1 GB) and `FrozenRoPE_valcheck/`.
+LoRA / positional-only / DaRoPE runs are MBs, no clearing needed.
 
 ## 4. More seeds
 
 Every headline number is from one seed.
 
 - [ ] Seeds 1 and 2 at the selected lr for AdaRoPE, LoRA Q/K, LoRA, full FT (after the fix) and DaRoPE.
-  YaRN is training-free: no extra seeds.
+  YaRN is training-free: no extra seeds. One sweep per arm and seed (`<prefix>_<arm>_s<seed>`, seed arms in
+  `queue_experiment_plan.sh`), no lr sweep and **no RULER validation** (one variant, nothing to select).
+  Ready now: `pos_only` (= `xpt3_pos_only`, lr 3e-3, tuned-YaRN init), `lora_qk_yarn` (3e-4), `lora_all_yarn`
+  (1e-4). FFT and DaRoPE wait for their selected lr (`FFT_LR`, `DAROPE_LR`, `DAROPE_TEMP_LR`).
+  Seed 0 of these arms ran on the 2026-12-03 code (adithyad's tree); seeds 1-2 on the current code (changes
+  since touch DaRoPE and full FT only). Say so in the report.
 - [ ] Report mean ± spread, and recheck the claims that depend on small gaps (AdaRoPE vs LoRA Q/K at 16k).
 
 ## 5. MMLU (forgetting check)

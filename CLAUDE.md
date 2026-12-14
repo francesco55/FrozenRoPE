@@ -246,6 +246,7 @@ from `arange(seq_len)`.
 | `learned_freq` | θ̂ = exp(a)·θ, a init 0; `granularity` ∈ {shared, layer, head} | a |
 | `learned_freq_temp` | as above + per-head temperature (`temp.form`: `constant` or `adascale`) | a + temperature params |
 | `darope` | slow bands use a learned coordinate (below); fast bands stock | w_h, α_h |
+| `darope_temp` | `darope` + per-head temperature (`temp.*`, as above); our variant, not in the paper | w_h, α_h + temperature params |
 
 Parameter shapes: shared `a ∈ R^{64}`; layer `R^{16×64}`; head `R^{16×16×64}`.
 Temperature: applied by scaling each head's **queries only** before attention (keys,
@@ -303,6 +304,19 @@ their own token. Init `w_h = 0`, `α_h = 1` so that inside L the coordinate equa
 state; because OLMo-2's residual stream is un-normalized, apply a parameter-free RMS
 normalization to x before the projection (make this a config flag, default on).
 Parameters per head: 2048 + 1, ≈ 525k total.
+
+`darope.length` (default None = native L) sets the L of the coordinate. With 4L = 16384,
+positions up to 16k stay distinct and the model equals stock RoPE at init up to 16k (the
+"learned interpolation" reading); with native L, everything past 4k saturates on slow bands
+("clamp + content"). For `darope_temp`, `init_from_yarn` sets only the temperature (YaRN's f²);
+the coordinate stays at its DaRoPE init. `train.steps: 0` saves the initial parameters, so
+untrained DaRoPE runs through the normal pipeline (`configs/rq3/darope_init.yaml`).
+RQ3 arms (2026-12-14, team decision): **4L is the main setting.** On a frozen backbone the
+native-L coordinate barely trains past 4k (dc/d(w·x̃) ≈ 0.04 there vs ~1000 mid-window at α = 1),
+so it reduces to a clamp. Swept over lr 3e-4/1e-3/3e-3: `darope_4L` and `darope_temp_4L` (f² init).
+Alternatives (not ablations) at darope_temp_4L's selected lr only (`DAROPE_TEMP_LR` in
+`scripts/scc/queue_experiment_plan.sh`): `darope_temp_native` (native L), `darope_temp_4L_tau1`
+(temperature starts at 1). `darope_init` (native L) is the untrained baseline.
 
 ## Freezing
 
