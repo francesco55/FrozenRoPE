@@ -28,7 +28,19 @@
 #                       of 2026-12-02 (handoff.md section 2) found equal scores but no speedup
 #                       (1,237 s vs 1,260 s for 1,200 samples), so batching stays off.
 #   ONLY                comma-separated arm names to queue (default: all)
-#   PREFIX              sweep-name prefix (default xp); change it for a second protocol
+#   PREFIX              sweep-name prefix (default xp). New runs since 2026-12-14 use the date they
+#                       were queued, e.g. PREFIX=d1214 (d = no leading digit in SGE job names); keep
+#                       that prefix when resubmitting a killed sweep, or it starts a new one.
+#   DAROPE_TEMP_LR      lr selected for ${PREFIX}_darope_temp_4L; the two DaRoPE alternatives run at
+#                       it only (no sweep) and are skipped while it is unset. E.g. after the main arms:
+#                       DAROPE_TEMP_LR=1e-3 ONLY=xp_darope_temp_native,xp_darope_temp_4L_tau1 bash ...
+#   SEEDS               seeds for the seed arms (default 1,2; seed 0 = the original sweep)
+#   FFT_LR, DAROPE_LR   selected lrs of fft_yarn and darope_4L, for their seed arms (skipped while
+#                       unset; darope_temp_4L's seed arm uses DAROPE_TEMP_LR)
+#
+# Seed arms (next_steps_plan.md step 4): one sweep per arm and seed, ${PREFIX}_<arm>_s<seed>, at the
+# lr the seed-0 sweep selected, no lr sweep and no RULER validation (nothing to select). E.g.
+#   PREFIX=d1214 ONLY=d1214_pos_only_s1,d1214_pos_only_s2,d1214_lora_qk_yarn_s1,... bash ...
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -52,15 +64,39 @@ PREFIX="${PREFIX:-xp}"
 # Every config must train on the same data: 500 sequences of 16k, 1 epoch (data.max_sequences =
 # train.steps = 500, batch 1), like configs/rq1/learned_freq_*.yaml.
 # LoRA / PosExt / FFT YAMLs live on feature/rq4-ruler-plan (merged from rq4-lora + ruler-eval-efficiency).
+# Tuned-YaRN init for learned positional params (as in the xpt3_* sweeps of 2026-12-03).
+TUNED_INIT="--sweep pos.yarn.factor=4.0 --sweep pos.yarn.beta_fast=64.0 --sweep pos.yarn.beta_slow=2.0 --sweep pos.yarn.attention_factor=1.2"
 ARMS=(
   "${PREFIX}_pos_only|configs/rq4/pos_only_temp_head_yarn.yaml|--sweep train.lr=1e-2,3e-2"
   "${PREFIX}_lora_qk_yarn|configs/rq4/lora_qk_yarn_tuned.yaml|--sweep lora.lr=1e-4,3e-4"
   "${PREFIX}_lora_qk_pos|configs/rq4/lora_temp_head_yarn.yaml|--sweep lora.lr=1e-4,3e-4"
   "${PREFIX}_lora_all_yarn|configs/rq4/lora_all_yarn_tuned.yaml|--sweep lora.lr=1e-4,3e-4"
   "${PREFIX}_lora_all_pos|configs/rq4/lora_all_temp_head_yarn.yaml|--sweep lora.lr=1e-4,3e-4"
-  "${PREFIX}_fft_yarn|configs/rq4/fft_yarn_tuned.yaml|--sweep train.lr=1e-5,3e-5 --train-hours 10 --gpu-memory 48G"
-  "${PREFIX}_fft_pos|configs/rq4/fft_temp_head_yarn.yaml|--sweep train.lr_backbone=1e-5,3e-5 --train-hours 10 --gpu-memory 48G"
+  # Full FT with fp32 master weights (2026-12-14). Grid moved down a half-decade: the bf16 runs picked
+  # 3e-5 only because most updates rounded away; with real updates and batch 1, 3e-5 is the upper end.
+  # Training is ~20-30 min (bf16 run: 19 min on an L40S), so a 3-point grid is cheap.
+  "${PREFIX}_fft_yarn|configs/rq4/fft_yarn_tuned.yaml|--sweep train.lr=3e-6,1e-5,3e-5 --train-hours 4 --gpu-memory 48G"
+  # fft_pos as in xpt3_fft_pos (tuned-YaRN init, positional lr 3e-3); optional, not in the trimmed set.
+  "${PREFIX}_fft_pos|configs/rq4/fft_temp_head_yarn.yaml|--sweep train.lr_backbone=3e-6,1e-5,3e-5 --sweep train.lr=3e-3 ${TUNED_INIT} --train-hours 4 --gpu-memory 48G"
+  # RQ3 DaRoPE (Documentation/next_steps_plan.md step 1), coordinate length 4L: published + ours
+  # (temperature), swept; untrained DaRoPE (native L, train.steps = 0); two alternatives at
+  # darope_temp_4L's selected lr: native-L coordinate, temperature started at 1.
+  "${PREFIX}_darope_4L|configs/rq3/darope_4L.yaml|--sweep train.lr=3e-4,1e-3,3e-3"
+  "${PREFIX}_darope_temp_4L|configs/rq3/darope_temp_4L.yaml|--sweep train.lr=3e-4,1e-3,3e-3"
+  "${PREFIX}_darope_init|configs/rq3/darope_init.yaml|"
+  "${PREFIX}_darope_temp_native|configs/rq3/darope_temp_native.yaml|--sweep train.lr=${DAROPE_TEMP_LR:-UNSET}"
+  "${PREFIX}_darope_temp_4L_tau1|configs/rq3/darope_temp_4L_tau1.yaml|--sweep train.lr=${DAROPE_TEMP_LR:-UNSET}"
 )
+# Seed arms: "name|config|extra args" at the seed-0 sweep's selected lr; SEEDS are appended below.
+SEED_ARMS=(
+  "${PREFIX}_pos_only|configs/rq4/pos_only_temp_head_yarn.yaml|--sweep train.lr=3e-3 ${TUNED_INIT}"  # seed 0: xpt3_pos_only
+  "${PREFIX}_lora_qk_yarn|configs/rq4/lora_qk_yarn_tuned.yaml|--sweep lora.lr=3e-4"                # seed 0: xp_lora_qk_yarn
+  "${PREFIX}_lora_all_yarn|configs/rq4/lora_all_yarn_tuned.yaml|--sweep lora.lr=1e-4"              # seed 0: xp_lora_all_yarn
+  "${PREFIX}_fft_yarn|configs/rq4/fft_yarn_tuned.yaml|--sweep train.lr=${FFT_LR:-UNSET} --train-hours 4 --gpu-memory 48G"
+  "${PREFIX}_darope_4L|configs/rq3/darope_4L.yaml|--sweep train.lr=${DAROPE_LR:-UNSET}"
+  "${PREFIX}_darope_temp_4L|configs/rq3/darope_temp_4L.yaml|--sweep train.lr=${DAROPE_TEMP_LR:-UNSET}"
+)
+SEEDS="${SEEDS:-1,2}"
 # Training-free baselines: same validation and test protocol, no training.
 BASELINES=(
   "${PREFIX}_base_none|configs/rq1/none.yaml|"
@@ -77,11 +113,26 @@ COMMON=(
   --test-ppl-max-sequences 500      # PG-19 test: 555 / 1,154 / 2,358 chunks at 16k / 8k / 4k
 )
 [[ "$RULER_BATCH_TOKENS" != 0 ]] && COMMON+=(--ruler-max-batch-tokens "$RULER_BATCH_TOKENS")
+# Seed arms: no RULER validation (one variant, nothing to select); passkey metric is a no-op.
+COMMON_SEED=(
+  --metric passkey --ruler-split-tasks
+  --passkey-n-per-cell 100
+  --test-ppl-max-sequences 500
+)
+[[ "$RULER_BATCH_TOKENS" != 0 ]] && COMMON_SEED+=(--ruler-max-batch-tokens "$RULER_BATCH_TOKENS")
 # In-training validation: passkey at 16k only, 100 prompts (20 per depth). Trained arms only.
 TRAIN_VAL=(--sweep "val.passkey_lengths=[16384]" --sweep val.passkey_n_per_cell=20)
 
 # Unpinned by default; GPU_TYPE pins every job (a full-FT arm still needs a >= 48 GB type).
-[[ -n "${GPU_TYPE:-}" ]] && COMMON+=(--gpu-type "$GPU_TYPE")
+[[ -n "${GPU_TYPE:-}" ]] && COMMON+=(--gpu-type "$GPU_TYPE") && COMMON_SEED+=(--gpu-type "$GPU_TYPE")
+
+# Expand the seed arms into one entry per seed.
+SEED_ENTRIES=()
+IFS=',' read -r -a _seeds <<<"$SEEDS"
+for entry in "${SEED_ARMS[@]}"; do
+  IFS='|' read -r name config extra <<<"$entry"
+  for s in "${_seeds[@]}"; do SEED_ENTRIES+=("${name}_s${s}|${config}|${extra} --sweep seed=${s}"); done
+done
 
 # ---------------------------------------------------------------------------------------------
 selected() {  # is this arm in ONLY (or is ONLY empty)?
@@ -91,7 +142,7 @@ selected() {  # is this arm in ONLY (or is ONLY empty)?
 
 # Preflight: every selected config exists before anything is queued.
 missing=0
-for entry in "${ARMS[@]}" "${BASELINES[@]}"; do
+for entry in "${ARMS[@]}" "${SEED_ENTRIES[@]}" "${BASELINES[@]}"; do
   IFS='|' read -r name config _ <<<"$entry"
   selected "$name" || continue
   if [[ ! -f "$config" ]]; then
@@ -113,9 +164,24 @@ fi
 for entry in "${ARMS[@]}"; do
   IFS='|' read -r name config extra <<<"$entry"
   selected "$name" || continue
+  if [[ "$extra" == *UNSET* ]]; then
+    echo "=== skip $name: set DAROPE_TEMP_LR (darope_temp_4L's selected lr) ===" >&2
+    continue
+  fi
   echo "=== arm $name ($config) ==="
   # shellcheck disable=SC2086  # $extra is a list of flags
   bash scripts/scc/pipeline.sh "$config" --name "$name" $extra "${TRAIN_VAL[@]}" "${COMMON[@]}" "${PASS[@]}" "${DRY[@]}"
+done
+for entry in "${SEED_ENTRIES[@]}"; do
+  IFS='|' read -r name config extra <<<"$entry"
+  selected "$name" || continue
+  if [[ "$extra" == *UNSET* ]]; then
+    echo "=== skip $name: set the selected lr (FFT_LR / DAROPE_LR / DAROPE_TEMP_LR) ===" >&2
+    continue
+  fi
+  echo "=== seed arm $name ($config) ==="
+  # shellcheck disable=SC2086
+  bash scripts/scc/pipeline.sh "$config" --name "$name" $extra "${TRAIN_VAL[@]}" "${COMMON_SEED[@]}" "${PASS[@]}" "${DRY[@]}"
 done
 for entry in "${BASELINES[@]}"; do
   IFS='|' read -r name config extra <<<"$entry"
