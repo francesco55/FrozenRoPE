@@ -553,6 +553,10 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
                                   train_seconds=train_seconds)
             logger.info("Saved checkpoint at step %d -> %s", step, out_dir)
 
+    if cfg.train.steps == 0:  # baseline at initialization (e.g. DaRoPE untrained): save it as is
+        save_train_checkpoint(out_dir, model, optimizer, 0, cfg, counts, train_seconds=train_seconds)
+        logger.info("train.steps=0: saved the initial positional parameters -> %s", out_dir)
+
     gpu_name = torch.cuda.get_device_name(device) if device.type == "cuda" else None
     results = {
         "name": cfg.name,

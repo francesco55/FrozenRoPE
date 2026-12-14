@@ -223,8 +223,8 @@ def expand_variants(
             or cfg.train.full_ft
         )
         if trainable:
-            if cfg.train.steps < 1:
-                raise ValueError(f"{name}: train.steps must be >= 1")
+            if cfg.train.steps < 0:  # 0 = evaluate a learned mode at its initialization
+                raise ValueError(f"{name}: train.steps must be >= 0")
             model_args = ["--run", str(run_dir)]
         else:
             model_args = eval_model_args(cfg.pos, cfg.model)

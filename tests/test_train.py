@@ -130,6 +130,17 @@ def test_validation_does_not_change_training(tmp_path: Path, offline: None) -> N
     assert a.any() and torch.equal(a, b)
 
 
+def test_zero_steps_saves_initial_parameters(tmp_path: Path, offline: None) -> None:
+    """train.steps=0 saves the positional parameters at init (DaRoPE-at-init baseline)."""
+    cfg = make_cfg(tmp_path / "run", steps=0, val={"every": 0})
+    cfg.pos = {"mode": "darope_temp", "init_from_yarn": True, "darope": {"eps": 1e-4}}
+    out = tr.train(cfg, device=torch.device("cpu"), no_wandb=True)
+    saved = load_file(str(Path(out) / WEIGHTS_FILE))
+    init = {k.removeprefix("model.posext."): v for k, v in make_posext(cfg.pos).state_dict().items()
+            if k.startswith("model.posext.")}
+    assert saved.keys() == init.keys() and all(torch.equal(saved[k], init[k]) for k in init)
+
+
 def test_run_validation_restores_mode(tmp_path: Path, offline: None) -> None:
     """The eval helpers call model.eval(); training must continue in train mode (and eval stays eval)."""
     cfg = make_cfg(tmp_path)

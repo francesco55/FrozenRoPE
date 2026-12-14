@@ -1,0 +1,43 @@
+# RQ3 baseline: DaRoPE at initialization (w = 0, alpha = 1), no training (train.steps = 0
+# saves the initial parameters; eval as usual). Equals stock OLMo-2 inside 4k; beyond it the
+# slow-band coordinate saturates at L. Native L only: at 4L, init is stock RoPE (= `none`).
+name: rq3_darope_init
+seed: 0
+model: allenai/OLMo-2-0425-1B
+dtype: bfloat16
+attn_implementation: sdpa
+pos:
+  mode: darope
+data:
+  regime: long
+  split: train
+  seq_len: 16384
+  target_len: 16384
+  max_sequences: 500
+  max_chunks_per_book: 1
+  num_workers: 0
+train:
+  steps: 0
+  batch_size: 1
+  lr: 1.0e-3  # unused (no training)
+  weight_decay: 0.0
+  grad_clip: 1.0
+  clip_freq: 1.0
+  clip_temp: 1.0
+  logit_chunk_size: 2048
+  log_every: 10
+  save_every: 100
+lora:
+  enabled: false
+val:
+  every: 0  # no training, no in-training validation
+  ppl_lengths: [4096, 16384]
+  ppl_max_sequences: 8
+  passkey_lengths: [16384]
+  passkey_depths: [0.0, 0.25, 0.5, 0.75, 1.0]
+  passkey_n_per_cell: 6
+output_dir: outputs/rq3_darope_init
+wandb:
+  enabled: false
+  project: frozenrope
+  run_name: rq3_darope_init
