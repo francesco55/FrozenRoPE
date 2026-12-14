@@ -11,7 +11,6 @@ import json
 import logging
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any
 
 import torch
 from safetensors.torch import load_file, save_file
@@ -146,11 +145,3 @@ def load_lora(model: torch.nn.Module, run_dir: str | Path) -> torch.nn.Module:
     load_lora_weights(model, run_dir)
     logger.info("Loaded LoRA adapters from %s", run_dir)
     return model
-
-
-def run_rq4(*_args, **_kwargs):  # noqa: ANN001, ANN002
-    """Use `posext.train` with configs under `configs/rq4/` (LoRA or `train.full_ft`)."""
-    raise NotImplementedError(
-        "RQ4 runs through posext.train with configs/rq4/*.yaml "
-        "(lora.enabled: true, or train.full_ft: true)."
-    )
