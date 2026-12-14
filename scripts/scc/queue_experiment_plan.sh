@@ -1,21 +1,22 @@
 #!/bin/bash -l
-# Queue every arm of Documentation/1202ExperimentPlan.md (+ training-free baselines) with the
-# protocol of Documentation/handoff.md: one pipeline sweep per arm, each running
+# Queue the arms of Documentation/next_steps_plan.md (+ training-free baselines) with one
+# protocol (decided 2026-12-02, Documentation/handoff.md): one pipeline sweep per arm, each running
 #   train (500 sequences, 1 epoch; in-training passkey @16k, 100 prompts)
 #   -> validation: PG-19 PPL, passkey 500 per length, RULER validation 2,400 samples
 #   -> select (default: val RULER average @16k) -> test on the winner: PPL 500 per length,
 #      passkey 500 per length, RULER 12,000 samples.
-# Run on an SCC LOGIN node from the checkout you want to run (normally the shared one):
+# Run on an SCC LOGIN node from your checkout (projects/FrozenRoPE/<user>/FrozenRoPE). PREFIX is
+# required: the queue date, e.g. d1214 (see Variables).
 #
-#   bash scripts/scc/queue_experiment_plan.sh --dry-run   # checks + qsub commands
-#   bash scripts/scc/queue_experiment_plan.sh             # queue everything
-#   ONLY=xp_lora_qk_yarn,xp_base_none bash scripts/scc/queue_experiment_plan.sh
+#   PREFIX=d1214 bash scripts/scc/queue_experiment_plan.sh --dry-run   # checks + qsub commands
+#   PREFIX=d1214 bash scripts/scc/queue_experiment_plan.sh             # queue every default arm
+#   PREFIX=d1214 ONLY=d1214_lora_qk_yarn,d1214_base_none bash scripts/scc/queue_experiment_plan.sh
 #   # smoke one arm under a scratch prefix: other arguments go to every pipeline call
 #   PREFIX=smoke ONLY=smoke_lora_qk_yarn bash scripts/scc/queue_experiment_plan.sh \
 #       --sweep train.steps=20 --ruler-max-samples 5
 #
-# Then: uv run python -m posext.pipeline status outputs/sweeps/xp_*
-#       uv run python -m posext.tradeoff outputs/sweeps/xp_*            # table for the figures
+# Then: uv run python -m posext.pipeline status outputs/sweeps/d1214_*
+#       uv run python -m posext.tradeoff outputs/sweeps/d1214_*         # table for the figures
 # Re-running is safe: finished work is skipped, killed jobs resume. A changed arm needs a new name.
 #
 # Variables:
@@ -27,13 +28,14 @@
 #   RULER_BATCH_TOKENS  batched RULER decoding budget (default 0 = batch size 1). The bf16 check
 #                       of 2026-12-02 (handoff.md section 2) found equal scores but no speedup
 #                       (1,237 s vs 1,260 s for 1,200 samples), so batching stays off.
-#   ONLY                comma-separated arm names to queue (default: all)
-#   PREFIX              sweep-name prefix (default xp). New runs since 2026-12-14 use the date they
-#                       were queued, e.g. PREFIX=d1214 (d = no leading digit in SGE job names); keep
-#                       that prefix when resubmitting a killed sweep, or it starts a new one.
+#   ONLY                comma-separated arm names to queue (default: every arm not in OPTIONAL)
+#   PREFIX              required sweep-name prefix: the date the runs were queued, e.g. PREFIX=d1214
+#                       (d = no leading digit in SGE job names); keep that prefix when resubmitting a
+#                       killed sweep, or it starts a new one. Older sweeps used xp / xpt3.
+#   OPTIONAL            arms queued only when named in ONLY (default: ${PREFIX}_fft_pos)
 #   DAROPE_TEMP_LR      lr selected for ${PREFIX}_darope_temp_4L; the two DaRoPE alternatives run at
 #                       it only (no sweep) and are skipped while it is unset. E.g. after the main arms:
-#                       DAROPE_TEMP_LR=1e-3 ONLY=xp_darope_temp_native,xp_darope_temp_4L_tau1 bash ...
+#                       DAROPE_TEMP_LR=1e-3 ONLY=d1214_darope_temp_native,d1214_darope_temp_4L_tau1 bash ...
 #   SEEDS               seeds for the seed arms (default 1,2; seed 0 = the original sweep)
 #   FFT_LR, DAROPE_LR   selected lrs of fft_yarn and darope_4L, for their seed arms (skipped while
 #                       unset; darope_temp_4L's seed arm uses DAROPE_TEMP_LR)
@@ -42,6 +44,11 @@
 # lr the seed-0 sweep selected, no lr sweep and no RULER validation (nothing to select). E.g.
 #   PREFIX=d1214 ONLY=d1214_pos_only_s1,d1214_pos_only_s2,d1214_lora_qk_yarn_s1,... bash ...
 set -euo pipefail
+
+if [[ -z "${PREFIX:-}" ]]; then
+  echo "Set PREFIX to the queue date, e.g. PREFIX=d$(date +%m%d) (or the prefix of the sweeps you resubmit)." >&2
+  exit 1
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export POSEXT_ROOT="${POSEXT_ROOT:-$(cd "${SCRIPT_DIR}/../.." && pwd)}"
@@ -54,16 +61,12 @@ PASS=()  # extra pipeline flags for every arm (e.g. smoke overrides)
 for arg in "$@"; do
   if [[ "$arg" == --dry-run ]]; then DRY=(--dry-run); else PASS+=("$arg"); fi
 done
-PREFIX="${PREFIX:-xp}"
+OPTIONAL="${OPTIONAL:-${PREFIX}_fft_pos}"
 
 # ---------------------------------------------------------------------------------------------
-# Arms: "name|config|extra pipeline args". TO DECIDE BY THE IMPLEMENTER (handoff.md section 5):
-#   - "YaRN or PI" for the LoRA / full-FT arms (one scheme for all, so the 3 x 2 comparison holds);
-#   - which PosExt variant(s) to run alone and inside the combined arms;
-#   - learning-rate grids and sweep keys (they differ between feature/rq4-lora and feat/rq4-full-ft);
-# Every config must train on the same data: 500 sequences of 16k, 1 epoch (data.max_sequences =
-# train.steps = 500, batch 1), like configs/rq1/learned_freq_*.yaml.
-# LoRA / PosExt / FFT YAMLs live on feature/rq4-ruler-plan (merged from rq4-lora + ruler-eval-efficiency).
+# Arms: "name|config|extra pipeline args" (Documentation/next_steps_plan.md). Tuned YaRN for every
+# LoRA / full-FT arm. Every config trains on the same data: 500 sequences of 16k, 1 epoch
+# (data.max_sequences = train.steps = 500, batch 1), like configs/rq1/learned_freq_*.yaml.
 # Tuned-YaRN init for learned positional params (as in the xpt3_* sweeps of 2026-12-03).
 TUNED_INIT="--sweep pos.yarn.factor=4.0 --sweep pos.yarn.beta_fast=64.0 --sweep pos.yarn.beta_slow=2.0 --sweep pos.yarn.attention_factor=1.2"
 ARMS=(
@@ -77,7 +80,8 @@ ARMS=(
   # at batch 1 with constant lr and no warmup may instead want less (3e-6). Training is ~20-30 min
   # (bf16 run: 19 min on an L40S), so the extra points cost mostly validation RULER.
   "${PREFIX}_fft_yarn|configs/rq4/fft_yarn_tuned.yaml|--sweep train.lr=3e-6,1e-5,3e-5,1e-4 --train-hours 4 --gpu-memory 48G"
-  # fft_pos as in xpt3_fft_pos (tuned-YaRN init, positional lr 3e-3); optional, not in the trimmed set.
+  # fft_pos as in xpt3_fft_pos (tuned-YaRN init, positional lr 3e-3); in OPTIONAL (not in the trimmed set),
+  # so it is queued only when named in ONLY.
   "${PREFIX}_fft_pos|configs/rq4/fft_temp_head_yarn.yaml|--sweep train.lr_backbone=3e-6,1e-5,3e-5,1e-4 --sweep train.lr=3e-3 ${TUNED_INIT} --train-hours 4 --gpu-memory 48G"
   # RQ3 DaRoPE (Documentation/next_steps_plan.md step 1), coordinate length 4L: published + ours
   # (temperature), swept; untrained DaRoPE (native L, train.steps = 0); two alternatives at
@@ -136,8 +140,11 @@ for entry in "${SEED_ARMS[@]}"; do
 done
 
 # ---------------------------------------------------------------------------------------------
-selected() {  # is this arm in ONLY (or is ONLY empty)?
-  [[ -z "${ONLY:-}" ]] && return 0
+selected() {  # is this arm in ONLY (or is ONLY empty and the arm not OPTIONAL)?
+  if [[ -z "${ONLY:-}" ]]; then
+    [[ ",${OPTIONAL}," != *",$1,"* ]]
+    return
+  fi
   [[ ",${ONLY}," == *",$1,"* ]]
 }
 
@@ -152,7 +159,7 @@ for entry in "${ARMS[@]}" "${SEED_ENTRIES[@]}" "${BASELINES[@]}"; do
   fi
 done
 if (( missing )); then
-  echo "Nothing queued: write the missing configs or remove those arms (see the TO DECIDE note)." >&2
+  echo "Nothing queued: write the missing configs or remove those arms." >&2
   exit 1
 fi
 
