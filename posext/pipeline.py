@@ -297,6 +297,27 @@ def load_plan(sweep_dir: str | Path) -> dict[str, Any]:
     return json.loads((Path(sweep_dir) / "plan.json").read_text())
 
 
+def sweep_root(sweep_dir: str | Path, plan: dict[str, Any]) -> Path:
+    """The checkout a sweep belongs to: plan paths (`outputs/...`, `results/...`, `--run ...`) are
+    relative to it. Lets a job queued from another checkout (e.g. your own, for MMLU on the shared
+    checkout's sweeps) find them."""
+    given, rel = Path(sweep_dir).resolve(), Path(plan["sweep_dir"])
+    if rel.is_absolute():
+        return Path("/")
+    if given.parts[-len(rel.parts):] != rel.parts:
+        raise SystemExit(f"{sweep_dir} does not end in its plan's sweep_dir {rel}")
+    return Path(*given.parts[: -len(rel.parts)])
+
+
+def _rooted(args: list[str], root: Path) -> list[str]:
+    """Eval flags with a relative `--run` made absolute under `root`."""
+    out = list(args)
+    if "--run" in out:
+        i = out.index("--run") + 1
+        out[i] = str(root / out[i])
+    return out
+
+
 def _plan_core(plan: dict[str, Any]) -> dict[str, Any]:
     """The part of a plan that defines the experiment (not submission bookkeeping), JSON-normalized."""
     return json.loads(json.dumps({k: v for k, v in plan.items() if k not in ("jobs", "submitted")}))
@@ -792,11 +813,13 @@ def queue_after_select(
             if existing is not None:
                 print(f"skip {plan['name']}: already has {existing}")
                 continue
-        cmd = ["qsub", "-terse", "-cwd", "-j", "y", "-o", f"{plan['sweep_dir']}/logs/",
+        # Absolute: the sweep may belong to another checkout than the one queueing (see sweep_root).
+        sweep_abs = str(Path(sweep_dir).resolve())
+        cmd = ["qsub", "-terse", "-cwd", "-j", "y", "-o", f"{sweep_abs}/logs/",
                "-N", _job_name(plan["name"], job_stage), "-l", f"h_rt={hms(args.hours)}", *gpu]
         if hold:
             cmd += ["-hold_jid", ",".join(hold)]
-        cmd += ["-v", _forward_env({"SWEEP_DIR": plan["sweep_dir"], **env}), str(STAGE_SCRIPT)]
+        cmd += ["-v", _forward_env({"SWEEP_DIR": sweep_abs, **env}), str(STAGE_SCRIPT)]
         if args.dry_run:
             print(" ".join(cmd))
             continue
@@ -826,9 +849,10 @@ def retest(args: argparse.Namespace, *, qsub: Callable[[list[str]], str] = run_q
 # ---- short-context retention (MMLU etc.) for each sweep's selected model ------------------
 
 
-def shortctx_path(plan: dict[str, Any], variant: str) -> Path:
-    """Where the short-context (MMLU, ...) result of a variant is written."""
-    return Path(plan["results_dir"]) / f"test_shortctx_{variant}.json"
+def shortctx_path(plan: dict[str, Any], variant: str, root: Path | None = None) -> Path:
+    """Where the short-context (MMLU, ...) result of a variant is written (under the sweep's own
+    checkout `root` when given, next to its other test results)."""
+    return (root or Path()) / plan["results_dir"] / f"test_shortctx_{variant}.json"
 
 
 def _shortctx_done(path: Path, tasks: str) -> bool:
@@ -845,11 +869,12 @@ def _shortctx_done(path: Path, tasks: str) -> bool:
 def stage_shortctx(sweep_dir: Path, tasks: str, *, run: Callable[[list[str]], None] = _run) -> None:
     """MMLU (+ HellaSwag / ARC-E / PIQA) for the selected variant; adds missing tasks only."""
     plan, best = load_plan(sweep_dir), _best(sweep_dir)
-    out = shortctx_path(plan, best["name"])
+    root = sweep_root(sweep_dir, plan)
+    out = shortctx_path(plan, best["name"], root)
     if _shortctx_done(out, tasks):
         logger.info("Already done: %s", out)
         return
-    run(_py("posext.eval.shortctx", *model_args(best), "--tasks", tasks.replace("+", ","),
+    run(_py("posext.eval.shortctx", *_rooted(model_args(best), root), "--tasks", tasks.replace("+", ","),
             "--device", "cuda", "--out", str(out)))
 
 
@@ -867,8 +892,11 @@ def shortctx(args: argparse.Namespace, *, qsub: Callable[[list[str]], str] = run
         else:
             download(tasks)
 
+    plans = [load_plan(d) for d in args.sweep_dirs]
+    roots = {plan["name"]: sweep_root(d, plan) for d, plan in zip(args.sweep_dirs, plans, strict=True)}
+
     def done(plan: dict[str, Any], best: str) -> Path | None:
-        path = shortctx_path(plan, best)
+        path = shortctx_path(plan, best, roots[plan["name"]])
         return path if _shortctx_done(path, tasks) else None
 
     return queue_after_select(args, kind="shortctx", job_stage="shortctx",

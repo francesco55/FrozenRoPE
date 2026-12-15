@@ -563,6 +563,31 @@ def test_stage_shortctx_command(repo: Path) -> None:
     assert ran[-1][ran[-1].index("--tasks") + 1] == "mmlu_continuation:5,piqa:0"
 
 
+def test_shortctx_from_another_checkout(repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sweeps of the shared checkout queued from your own: plan paths are relative to the sweep's root."""
+    sweep = _selected_sweep("s_other").resolve()
+    other = tmp_path / "mine"
+    (other / "scripts" / "scc").mkdir(parents=True)
+    (other / "scripts" / "scc" / "sweep_stage.qsub").write_text("")
+    monkeypatch.chdir(other)
+    monkeypatch.setattr(pl, "STAGE_SCRIPT", Path("scripts/scc/sweep_stage.qsub"))
+    assert pl.sweep_root(sweep, pl.load_plan(sweep)) == repo.resolve()
+    calls: list[list[str]] = []
+    args = pl.parse_args(["shortctx", str(sweep), "--no-download"])
+    assert pl.shortctx(args, qsub=lambda c: calls.append(c) or "5", queued=lambda j: False) == {"s_other": "5"}
+    (cmd,) = calls
+    assert cmd[cmd.index("-o") + 1] == f"{sweep}/logs/" and f"SWEEP_DIR={sweep}," in cmd[cmd.index("-v") + 1]
+    ran: list[list[str]] = []
+    pl.stage_shortctx(Path(str(sweep)), "piqa:0", run=ran.append)
+    (run,) = ran
+    plan = pl.load_plan(sweep)
+    assert run[run.index("--run") + 1] == str(repo.resolve() / plan["variants"][0]["run_dir"])
+    assert run[run.index("--out") + 1] == str(pl.shortctx_path(plan, plan["variants"][0]["name"], repo.resolve()))
+    assert str(repo.resolve()) in run[run.index("--out") + 1]
+    with pytest.raises(SystemExit, match="does not end in"):
+        pl.sweep_root(other, plan)
+
+
 def test_stage_script_and_wrapper_know_shortctx() -> None:
     stage = (ROOT / "scripts" / "scc" / "sweep_stage.qsub").read_text()
     assert 'shortctx_stage "$SWEEP_DIR" --tasks "${SHORTCTX_TASKS:?' in stage

@@ -248,6 +248,8 @@ uv run python -m posext.pipeline status outputs/sweeps/<name>     # check progre
   (one GPU job per sweep on its selected variant, waits for `select`; fetches the datasets on the
   login node first, jobs run offline; `--tasks mmlu_continuation:5` for MMLU only). Result:
   `results/sweeps/<name>/test_shortctx_<variant>.json`, shown by `status`.
+  Sweeps of another checkout (e.g. the shared one's `xp_*`) can be passed by path: their relative
+  plan paths resolve against that checkout, and the result is written there, next to the sweep's other results.
   re-runs test passkey (seed 1) on each sweep's selected model and writes
   `test_passkey_n50_<setting>.json` next to the original; sweeps still running wait for their
   selection. `status` shows the extra result.
