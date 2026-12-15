@@ -126,7 +126,7 @@ Every headline number is from one seed.
   YaRN is training-free: no extra seeds. One sweep per arm and seed (`<prefix>_<arm>_s<seed>`, seed arms in
   `queue_experiment_plan.sh`), no lr sweep and **no RULER validation** (one variant, nothing to select).
   Ready now: `pos_only` (= `xpt3_pos_only`, lr 3e-3, tuned-YaRN init), `lora_qk_yarn` (3e-4), `lora_all_yarn`
-  (1e-4). FFT and DaRoPE wait for their selected lr (`FFT_LR`, `DAROPE_LR`, `DAROPE_TEMP_LR`).
+  (3e-4; first queued at 1e-4 by mistake, requeued 2026-12-15). FFT and DaRoPE wait for their selected lr (`FFT_LR`, `DAROPE_LR`, `DAROPE_TEMP_LR`).
   Seed 0 of these arms ran on the 2026-12-03 code (adithyad's tree); seeds 1-2 on the current code (changes
   since touch DaRoPE and full FT only). Say so in the report.
 - [ ] Report mean ± spread, and recheck the claims that depend on small gaps (AdaRoPE vs LoRA Q/K at 16k).
