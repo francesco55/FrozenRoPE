@@ -13,7 +13,7 @@ backbone, and finding retrieval heads (all in the AdaRoPE paper). DaRoPE as a me
 | # | Contribution | Status | What would make it hold |
 |---|---|---|---|
 | 1 | **A fair accuracy-vs-trainable-parameters comparison for context extension:** 0 → 17K → ~525K → 1M → 6M → 1.5B parameters, same data, same model, same selection rule. Prior work compares methods under different data and training budgets. | Mostly done. AdaRoPE and LoRA Q/K have 3 seeds; LoRA, full FT and PI-prior DaRoPE running (steps 1, 3, 4). | Full fine-tuning becomes a valid top end, and the gaps hold up across 3 seeds. |
-| 2 | **DaRoPE added to an existing pretrained model.** It has only been trained from scratch so far, and this gives a point between AdaRoPE and LoRA Q/K. | 4L: negative result. PI prior running (step 1). | Any clear result counts, including a negative one. The proposal's hypothesis: it helps with distractors (multikey_2), where AdaRoPE fails. |
+| 2 | **DaRoPE added to an existing pretrained model.** It has only been trained from scratch so far, and this gives a point between AdaRoPE and LoRA Q/K. | 4L: negative result. PI prior: broken start, validation finishing. On tuned YaRN (`darope_temp_yarn`): queued (step 1). | Any clear result counts, including a negative one. The proposal's hypothesis: it helps with distractors (multikey_2), where AdaRoPE fails. |
 | 3 | **Where extension with positional parameters alone stops working, and why:** a head-level explanation of what still needs W_Q/W_K to change. | Planned (step 2; hypothesis is still a TODO) | The heads AdaRoPE changes overlap with the retrieval heads, and only LoRA Q/K sharpens their attention on the needle. |
 | 4 | **Failure analysis:** which wrong needle each method copies (YaRN copies from the end, AdaRoPE from the start), accuracy by needle position, and AdaRoPE's passkey collapse traced to temperature drift that the LM loss favours. | Done. Passkey collapse confirmed on 3 seeds; the rest is single seed. | Recheck with the new seeds (step 4). |
 
@@ -29,7 +29,7 @@ whatever it shows.
 
 ## Steps
 
-Run status below as of 2026-12-15 16:54.
+Run status below as of 2026-12-15 17:00.
 
 **Where runs go (2026-12-14):** queued from `/projectnb/cs599b1/projects/FrozenRoPE/fdzeolla/FrozenRoPE`
 (inside the shared folder, team ACLs, separate from the `xp_*` / `xpt3_*` runs in the shared checkout), one
@@ -66,19 +66,21 @@ Proposal RQ3: never applied to a pretrained model before.
   Why: a [0, 4L] coordinate puts slow bands at unseen angles (the paper's bound exists to avoid this), and
   L·σ(α·logit p) cannot compress positions uniformly (endpoints pinned; α < 1 stretches early positions).
   Untrained native-L clamp (`darope_init`): val PPL 15.3 / 61.7 / 191 at 4k / 8k / 16k, test RULER 72.7 / 0 / 0.
-- [ ] **PI-prior DaRoPE (queued 2026-12-15, training):** `darope.prior_length` P; `darope_pi` and `darope_temp_pi`
+- [ ] **PI-prior DaRoPE (trained 2026-12-15, RULER validation running):** `darope.prior_length` P; `darope_pi` and `darope_temp_pi`
   (L = 4096, P = 16384: bounded like the paper, init = PI ×4 on slow bands), lr 1e-4/3e-4/1e-3, plus
   `darope_pi_init` (untrained). Sweeps: `d1215_darope_pi`, `d1215_darope_temp_pi`, `d1215_darope_pi_init`.
   Review 2026-12-15: the code matches the paper, but the init is broken (val PPL@4k 153, 186 with temperature):
   slow bands ×1/4 next to stock fast bands is a 4x frequency jump. Training mostly repairs it (best: 20.2 / 18.7 at
   4k / 16k vs AdaRoPE 15.7 / 13.5). Lowest lr (1e-4) had the best val PPL. No extra seeds for these arms.
   Val RULER 4k / 8k / 16k so far: `darope_temp_pi` at 3e-4 21.0 / 11.8 / 0.3, untrained 0 / 0 / 0; other lrs running.
-- [ ] **DaRoPE on top of tuned YaRN (`darope_temp_yarn`, code 2026-12-15, not queued):** `darope.fast_bands: yarn`
+  Test RULER: `darope_pi_init` killed 2026-12-15 (val RULER 0 at every length, no test RULER numbers); `darope_pi` on hold
+  (job 9245995, `qrls 9245995` to release); `darope_temp_pi` runs to the end as the "no ramp" comparison.
+- [ ] **DaRoPE on top of tuned YaRN (`darope_temp_yarn`, queued 2026-12-15 16:59, train job 9253014):** `darope.fast_bands: yarn`
   puts YaRN's fixed ramp on the fast bands, so the untrained model is tuned YaRN (val PPL@4k 17.2). lr 3e-5/1e-4/3e-4
   (add 1e-5 if 3e-5 wins). Baseline: `yarn_tuned`; compare with AdaRoPE. Sweep: `d1215_darope_temp_yarn`.
 - [x] Baseline config: DaRoPE at init (native L), no training (`darope_init`, train.steps = 0). Finished 2026-12-15 (`d1214_darope_init`).
 - [ ] Check against the proposal's hypothesis: does it help where AdaRoPE loses (multikey_2 @16k: 0.4 vs LoRA 24)?
-  4L: no (0). PI prior: pending.
+  4L: no (0). PI prior and `darope_temp_yarn`: pending.
 
 ## 2. Head analysis
 
