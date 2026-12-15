@@ -39,6 +39,7 @@
 #   SEEDS               seeds for the seed arms (default 1,2; seed 0 = the original sweep)
 #   FFT_LR, DAROPE_LR   selected lrs of fft_yarn and darope_4L, for their seed arms (skipped while
 #                       unset; darope_temp_4L's seed arm uses DAROPE_TEMP_LR)
+#   DAROPE_PI_LR, DAROPE_TEMP_PI_LR   same, for the seed arms of darope_pi and darope_temp_pi
 #
 # Seed arms (next_steps_plan.md step 4): one sweep per arm and seed, ${PREFIX}_<arm>_s<seed>, at the
 # lr the seed-0 sweep selected, no lr sweep and no RULER validation (nothing to select). E.g.
@@ -105,6 +106,8 @@ SEED_ARMS=(
   "${PREFIX}_fft_yarn|configs/rq4/fft_yarn_tuned.yaml|--sweep train.lr=${FFT_LR:-UNSET} --train-hours 4 --gpu-memory 48G"
   "${PREFIX}_darope_4L|configs/rq3/darope_4L.yaml|--sweep train.lr=${DAROPE_LR:-UNSET}"
   "${PREFIX}_darope_temp_4L|configs/rq3/darope_temp_4L.yaml|--sweep train.lr=${DAROPE_TEMP_LR:-UNSET}"
+  "${PREFIX}_darope_pi|configs/rq3/darope_pi.yaml|--sweep train.lr=${DAROPE_PI_LR:-UNSET}"
+  "${PREFIX}_darope_temp_pi|configs/rq3/darope_temp_pi.yaml|--sweep train.lr=${DAROPE_TEMP_PI_LR:-UNSET}"
 )
 SEEDS="${SEEDS:-1,2}"
 # Training-free baselines: same validation and test protocol, no training.
@@ -189,7 +192,7 @@ for entry in "${SEED_ENTRIES[@]}"; do
   IFS='|' read -r name config extra <<<"$entry"
   selected "$name" || continue
   if [[ "$extra" == *UNSET* ]]; then
-    echo "=== skip $name: set the selected lr (FFT_LR / DAROPE_LR / DAROPE_TEMP_LR) ===" >&2
+    echo "=== skip $name: set the selected lr (FFT_LR / DAROPE_LR / DAROPE_TEMP_LR / DAROPE_PI_LR / DAROPE_TEMP_PI_LR) ===" >&2
     continue
   fi
   echo "=== seed arm $name ($config) ==="
