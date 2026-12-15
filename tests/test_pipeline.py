@@ -824,6 +824,7 @@ RQ3 = {  # config -> (trainable params at OLMo-2 size, steps, darope length, pri
     "darope_pi": (524_544, 500, 4096, 16384, 1.0),
     "darope_temp_pi": (524_544 + 512, 500, 4096, 16384, 1.44),
     "darope_pi_init": (524_544, 0, 4096, 16384, 1.0),
+    "darope_temp_yarn": (524_544 + 512, 500, 4096, 16384, 1.44),
 }
 
 
@@ -840,6 +841,10 @@ def test_rq3_darope_configs(tmp_path: Path, name: str) -> None:
     assert cfg.train.steps == steps and cfg.data.max_sequences == 500 and cfg.data.seq_len == 16384
     pos = PosConfig.from_dict(cfg.pos)
     assert pos.darope.length == length and pos.darope.prior_length == prior_length
+    assert pos.darope.fast_bands == ("yarn" if name == "darope_temp_yarn" else "stock")
+    if name == "darope_temp_yarn":  # starts at exactly the tuned-YaRN baseline's settings
+        tuned = yaml.safe_load((ROOT / "configs" / "rq1" / "yarn_tuned.yaml").read_text())
+        assert pos.yarn == PosConfig.from_dict(tuned["pos"]).yarn
     pe = PositionalEncoding(pos, n_layers=16, n_heads=16, n_kv_heads=16, head_dim=128, hidden_size=2048,
                             rope_base=500_000.0, native_len=4096)
     assert sum(p.numel() for p in pe.parameters()) == n_params

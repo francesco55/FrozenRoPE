@@ -39,7 +39,8 @@
 #   SEEDS               seeds for the seed arms (default 1,2; seed 0 = the original sweep)
 #   FFT_LR, DAROPE_LR   selected lrs of fft_yarn and darope_4L, for their seed arms (skipped while
 #                       unset; darope_temp_4L's seed arm uses DAROPE_TEMP_LR)
-#   DAROPE_PI_LR, DAROPE_TEMP_PI_LR   same, for the seed arms of darope_pi and darope_temp_pi
+#   DAROPE_PI_LR, DAROPE_TEMP_PI_LR, DAROPE_TEMP_YARN_LR   same, for the seed arms of darope_pi,
+#                       darope_temp_pi and darope_temp_yarn
 #
 # Seed arms (next_steps_plan.md step 4): one sweep per arm and seed, ${PREFIX}_<arm>_s<seed>, at the
 # lr the seed-0 sweep selected, no lr sweep and no RULER validation (nothing to select). E.g.
@@ -97,6 +98,9 @@ ARMS=(
   "${PREFIX}_darope_pi|configs/rq3/darope_pi.yaml|--sweep train.lr=1e-4,3e-4,1e-3"
   "${PREFIX}_darope_temp_pi|configs/rq3/darope_temp_pi.yaml|--sweep train.lr=1e-4,3e-4,1e-3"
   "${PREFIX}_darope_pi_init|configs/rq3/darope_pi_init.yaml|"
+  # As darope_temp_pi with YaRN's ramp on the fast bands (2026-12-15): init = tuned YaRN, so it needs
+  # smaller updates than the PI-prior arms, whose lowest lr (1e-4) had the best val PPL.
+  "${PREFIX}_darope_temp_yarn|configs/rq3/darope_temp_yarn.yaml|--sweep train.lr=3e-5,1e-4,3e-4"
 )
 # Seed arms: "name|config|extra args" at the seed-0 sweep's selected lr; SEEDS are appended below.
 SEED_ARMS=(
@@ -108,6 +112,7 @@ SEED_ARMS=(
   "${PREFIX}_darope_temp_4L|configs/rq3/darope_temp_4L.yaml|--sweep train.lr=${DAROPE_TEMP_LR:-UNSET}"
   "${PREFIX}_darope_pi|configs/rq3/darope_pi.yaml|--sweep train.lr=${DAROPE_PI_LR:-UNSET}"
   "${PREFIX}_darope_temp_pi|configs/rq3/darope_temp_pi.yaml|--sweep train.lr=${DAROPE_TEMP_PI_LR:-UNSET}"
+  "${PREFIX}_darope_temp_yarn|configs/rq3/darope_temp_yarn.yaml|--sweep train.lr=${DAROPE_TEMP_YARN_LR:-UNSET}"
 )
 SEEDS="${SEEDS:-1,2}"
 # Training-free baselines: same validation and test protocol, no training.
@@ -192,7 +197,7 @@ for entry in "${SEED_ENTRIES[@]}"; do
   IFS='|' read -r name config extra <<<"$entry"
   selected "$name" || continue
   if [[ "$extra" == *UNSET* ]]; then
-    echo "=== skip $name: set the selected lr (FFT_LR / DAROPE_LR / DAROPE_TEMP_LR / DAROPE_PI_LR / DAROPE_TEMP_PI_LR) ===" >&2
+    echo "=== skip $name: set the selected lr (FFT_LR / DAROPE_LR / DAROPE_TEMP_LR / DAROPE_PI_LR / DAROPE_TEMP_PI_LR / DAROPE_TEMP_YARN_LR) ===" >&2
     continue
   fi
   echo "=== seed arm $name ($config) ==="

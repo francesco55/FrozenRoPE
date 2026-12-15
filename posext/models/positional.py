@@ -35,6 +35,7 @@ MODES = ("none", "pi", "yarn", "learned_freq", "learned_freq_temp", "darope", "d
 GRANULARITIES = ("shared", "layer", "head")
 TEMP_FORMS = ("constant", "adascale")
 LENGTH_SOURCES = ("tokens", "positions")
+FAST_BANDS = ("stock", "yarn")
 
 
 # --------------------------------------------------------------------------------------
@@ -108,6 +109,17 @@ class DaRoPEConfig:
     eps: float = 1e-5
     # Parameter-free RMS normalization of the attention input before projecting with w_h.
     rms_norm_input: bool = True
+    # Frequencies of the fast bands (fixed, never trained): `stock` (the paper) or `yarn`, YaRN's
+    # ramp from `pos.yarn`. With a compressed prior (P > L) stock fast bands leave a P/L jump at
+    # the fast/slow boundary, which a frozen model cannot absorb; with `yarn` the model at init is
+    # YaRN (without its attention factor, which `darope_temp` + init_from_yarn adds).
+    # Left out of the saved config when `stock`, so runs saved before this field still load.
+    fast_bands: str = "stock"
+
+    def __post_init__(self) -> None:
+        """Validate the string fields."""
+        if self.fast_bands not in FAST_BANDS:
+            raise ValueError(f"darope.fast_bands must be one of {FAST_BANDS}, got {self.fast_bands!r}")
 
 
 @dataclass
@@ -153,6 +165,8 @@ class PosConfig:
             # Optional field added 2026-12-15: omitted when unset, so the configs of earlier runs
             # (which `load_positional` compares for equality) still match.
             del d["darope"]["prior_length"]
+        if self.darope.fast_bands == "stock":
+            del d["darope"]["fast_bands"]  # same reason
         return d
 
     @property
@@ -169,6 +183,11 @@ class PosConfig:
     def is_darope(self) -> bool:
         """Whether this mode uses the DaRoPE slow-band coordinate."""
         return self.mode in ("darope", "darope_temp")
+
+    @property
+    def yarn_fast_bands(self) -> bool:
+        """Whether DaRoPE's fast bands use YaRN's frequencies instead of the stock ones."""
+        return self.is_darope and self.darope.fast_bands == "yarn"
 
 
 # --------------------------------------------------------------------------------------
@@ -313,9 +332,20 @@ class PositionalEncoding(nn.Module):
         # Fixed buffers (non-persistent: recomputed from the config, never saved).
         self.register_buffer("inv_freq", rope_inv_freq(head_dim, rope_base), persistent=False)
         self.register_buffer("slow_mask", slow_band_mask(self.inv_freq, native_len), persistent=False)
-        if pos.mode == "yarn" or pos.init_from_yarn:
+        if pos.mode == "yarn" or pos.init_from_yarn or pos.yarn_fast_bands:
             yarn = yarn_inv_freq(head_dim, rope_base, native_len, pos.yarn)
             self.register_buffer("yarn_inv_freq", yarn, persistent=False)
+        if pos.yarn_fast_bands:
+            # The slow bands start compressed by L / P; YaRN must compress them equally, or the
+            # frequencies jump at the fast/slow boundary (what this option exists to avoid).
+            compression = (pos.darope.length or native_len) / prior_len
+            ratio = (self.yarn_inv_freq / self.inv_freq)[self.slow_mask]
+            if not torch.allclose(ratio, torch.full_like(ratio, compression), rtol=1e-4):
+                raise ValueError(
+                    f"darope.fast_bands='yarn' needs YaRN to scale every slow band by L/P = {compression:g}: "
+                    f"set pos.yarn.factor = {1 / compression:g} and beta_slow >= 1 (got factor="
+                    f"{pos.yarn.factor}, beta_slow={pos.yarn.beta_slow})."
+                )
 
         # Learned parameters (only those the mode needs are created).
         if pos.learns_freq:
@@ -367,8 +397,8 @@ class PositionalEncoding(nn.Module):
 
         For `learned_freq` (no temperature parameters) init_from_yarn sets the frequencies only;
         YaRN's attention factor cannot be represented there. For `darope_temp` it sets the
-        temperature only (DaRoPE has no YaRN frequencies), so the model equals `darope` at init
-        with logits multiplied by f^2.
+        temperature only, so the model equals `darope` at init with logits multiplied by f^2 (with
+        darope.fast_bands = yarn and P > L, that is YaRN itself).
         """
         if self.pos.learns_freq:
             if self.pos.init_from_yarn:
@@ -395,7 +425,7 @@ class PositionalEncoding(nn.Module):
     def layer_inv_freq(self, layer_idx: int) -> torch.Tensor:
         """Frequencies used by one layer, shape (1 or H, F)."""
         mode = self.pos.mode
-        if mode == "yarn":
+        if mode == "yarn" or self.pos.yarn_fast_bands:  # darope replaces the slow bands afterwards
             return self.yarn_inv_freq[None]
         if self.pos.learns_freq:
             row = 0 if self.pos.granularity == "shared" else layer_idx
@@ -464,7 +494,7 @@ class PositionalEncoding(nn.Module):
         content = torch.einsum("btd,hd->bht", x, self.w[layer_idx].float())  # (B, H, T)
         coord = L * torch.sigmoid(content + self.alpha[layer_idx].float()[None, :, None] * beta[:, None, :])
         slow = coord[..., None] * self.inv_freq  # (B, H, T, F); only slow bands are used
-        fast = angles.expand(-1, self.n_heads, -1, -1)  # stock angles, broadcast per head
+        fast = angles.expand(-1, self.n_heads, -1, -1)  # stock (or YaRN) angles, broadcast per head
         return torch.where(self.slow_mask, slow, fast)  # pick per band
 
     def _query_scale(

@@ -244,6 +244,60 @@ def test_darope_prior_length_gradients() -> None:
     assert pe.w.grad[2].abs().sum() > 0 and pe.alpha.grad[2].abs().sum() > 0
 
 
+# Tuned YaRN (configs/rq1/yarn_tuned.yaml) under a x4 prior: DaRoPE that starts as YaRN.
+TUNED = {"factor": 4.0, "beta_fast": 64.0, "beta_slow": 2.0, "attention_factor": 1.2}
+YARN_RAMP = PI_PRIOR | {"fast_bands": "yarn"}
+
+
+@torch.no_grad()
+def test_darope_yarn_fast_bands_init_is_yarn() -> None:
+    """fast_bands=yarn + x4 prior: at init every relative rotation q_m -> k_n equals YaRN's, and the
+    query scale is YaRN's f^2. (Absolute slow-band angles differ by the constant 0.5 offset.)"""
+    pe = PositionalEncoding(PosConfig.from_dict(
+        {"mode": "darope_temp", "init_from_yarn": True, "yarn": TUNED, "darope": YARN_RAMP}), **OLMO)
+    yarn = PositionalEncoding(PosConfig.from_dict({"mode": "yarn", "yarn": TUNED}), **OLMO)
+    pos = torch.tensor([[0, 1, 100, 4095, 4096, 9000, 16_383]])
+    out, ref = pe(5, pos, torch.randn(1, pos.shape[1], OLMO["hidden_size"]), pos[0]), yarn(5, pos)
+
+    def relative_cos(o) -> torch.Tensor:  # cos(angle_m - angle_n), (heads, T, T, bands)
+        c, s = o.cos[0, ..., :64].double(), o.sin[0, ..., :64].double()
+        return c[:, :, None] * c[:, None] + s[:, :, None] * s[:, None]
+
+    f2 = TUNED["attention_factor"] ** 2
+    assert torch.allclose(relative_cos(out) * f2, relative_cos(ref).expand(16, -1, -1, -1), atol=2e-3)
+    assert torch.allclose(out.q_scale, torch.full_like(out.q_scale, f2))
+
+
+@torch.no_grad()
+def test_darope_yarn_fast_bands_change_fast_bands_only() -> None:
+    """The option leaves the slow-band coordinate alone, also with trained-like w and alpha."""
+    stock = PositionalEncoding(PosConfig.from_dict({"mode": "darope", "darope": PI_PRIOR}), **OLMO)
+    ramp = PositionalEncoding(PosConfig.from_dict({"mode": "darope", "yarn": TUNED, "darope": YARN_RAMP}), **OLMO)
+    stock.w.normal_(std=0.01)
+    stock.alpha.uniform_(0.8, 1.2)
+    ramp.load_state_dict(stock.state_dict())  # same parameters: the ramp is fixed, not saved
+    pos, x = torch.tensor([[3, 2000, 12_000]]), torch.randn(1, 3, OLMO["hidden_size"])
+    a, b = stock(1, pos, x).cos[..., :64], ramp(1, pos, x).cos[..., :64]
+    slow = stock.slow_mask
+    assert torch.equal(a[..., slow], b[..., slow])
+    assert not torch.allclose(a[..., ~slow], b[..., ~slow], atol=1e-2)
+
+
+def test_darope_yarn_fast_bands_config() -> None:
+    """Omitted from saved configs when `stock` (old runs still load), round-trips when set; a typo or
+    YaRN settings that don't match the prior's compression are rejected."""
+    assert "fast_bands" not in PosConfig.from_dict({"mode": "darope"}).to_dict()["darope"]
+    new = PosConfig.from_dict({"mode": "darope", "yarn": TUNED, "darope": YARN_RAMP})
+    assert new.to_dict()["darope"]["fast_bands"] == "yarn" and PosConfig.from_dict(new.to_dict()) == new
+    with pytest.raises(ValueError, match="fast_bands"):
+        PosConfig.from_dict({"mode": "darope", "darope": {"fast_bands": "yarm"}})
+    for yarn, darope in ((TUNED | {"factor": 8.0}, YARN_RAMP),  # wrong factor
+                         (TUNED | {"beta_slow": 0.25}, YARN_RAMP),  # ramp reaches into the slow bands
+                         (TUNED, {"fast_bands": "yarn"})):  # no compressed prior
+        with pytest.raises(ValueError, match="L/P"):
+            PositionalEncoding(PosConfig.from_dict({"mode": "darope", "yarn": yarn, "darope": darope}), **OLMO)
+
+
 @pytest.mark.parametrize("pos", [{"mode": "darope", "darope": {"eps": 1e-4}},
                                  {"mode": "learned_freq", "granularity": "head"}])
 def test_per_head_modes_reject_gqa(pos: dict) -> None:
