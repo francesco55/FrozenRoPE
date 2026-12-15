@@ -33,9 +33,9 @@
 #                       (d = no leading digit in SGE job names); keep that prefix when resubmitting a
 #                       killed sweep, or it starts a new one. Older sweeps used xp / xpt3.
 #   OPTIONAL            arms queued only when named in ONLY (default: ${PREFIX}_fft_pos)
-#   DAROPE_TEMP_LR      lr selected for ${PREFIX}_darope_temp_4L; the two DaRoPE alternatives run at
-#                       it only (no sweep) and are skipped while it is unset. E.g. after the main arms:
-#                       DAROPE_TEMP_LR=1e-3 ONLY=d1214_darope_temp_native,d1214_darope_temp_4L_tau1 bash ...
+#   DAROPE_TEMP_LR      lr selected for ${PREFIX}_darope_temp_4L; the native-L DaRoPE alternative runs
+#                       at it only (no sweep) and is skipped while it is unset. E.g. after the main arms:
+#                       DAROPE_TEMP_LR=1e-3 ONLY=d1214_darope_temp_native bash ...
 #   SEEDS               seeds for the seed arms (default 1,2; seed 0 = the original sweep)
 #   FFT_LR, DAROPE_LR   selected lrs of fft_yarn and darope_4L, for their seed arms (skipped while
 #                       unset; darope_temp_4L's seed arm uses DAROPE_TEMP_LR)
@@ -84,13 +84,18 @@ ARMS=(
   # so it is queued only when named in ONLY.
   "${PREFIX}_fft_pos|configs/rq4/fft_temp_head_yarn.yaml|--sweep train.lr_backbone=3e-6,1e-5,3e-5,1e-4 --sweep train.lr=3e-3 ${TUNED_INIT} --train-hours 4 --gpu-memory 48G"
   # RQ3 DaRoPE (Documentation/next_steps_plan.md step 1), coordinate length 4L: published + ours
-  # (temperature), swept; untrained DaRoPE (native L, train.steps = 0); two alternatives at
-  # darope_temp_4L's selected lr: native-L coordinate, temperature started at 1.
+  # (temperature), swept; untrained DaRoPE (native L, train.steps = 0); one alternative at
+  # darope_temp_4L's selected lr: native-L coordinate. (The tau = 1 alternative was dropped
+  # 2026-12-15: the 4L arms cannot interpolate, so it would fail the same way.)
   "${PREFIX}_darope_4L|configs/rq3/darope_4L.yaml|--sweep train.lr=3e-4,1e-3,3e-3"
   "${PREFIX}_darope_temp_4L|configs/rq3/darope_temp_4L.yaml|--sweep train.lr=3e-4,1e-3,3e-3"
   "${PREFIX}_darope_init|configs/rq3/darope_init.yaml|"
   "${PREFIX}_darope_temp_native|configs/rq3/darope_temp_native.yaml|--sweep train.lr=${DAROPE_TEMP_LR:-UNSET}"
-  "${PREFIX}_darope_temp_4L_tau1|configs/rq3/darope_temp_4L_tau1.yaml|--sweep train.lr=${DAROPE_TEMP_LR:-UNSET}"
+  # DaRoPE with a PI prior (2026-12-15): coordinate bounded at native L, prior over 4L, so init is
+  # PI x4 on the slow bands. Lower lrs than 4L (there, >= 1e-3 scrambled positions inside 4k).
+  "${PREFIX}_darope_pi|configs/rq3/darope_pi.yaml|--sweep train.lr=1e-4,3e-4,1e-3"
+  "${PREFIX}_darope_temp_pi|configs/rq3/darope_temp_pi.yaml|--sweep train.lr=1e-4,3e-4,1e-3"
+  "${PREFIX}_darope_pi_init|configs/rq3/darope_pi_init.yaml|"
 )
 # Seed arms: "name|config|extra args" at the seed-0 sweep's selected lr; SEEDS are appended below.
 SEED_ARMS=(

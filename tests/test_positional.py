@@ -182,6 +182,68 @@ def test_darope_coordinate_length() -> None:
         assert torch.allclose(cos[:, 0], cos[:, 1], atol=1e-4) == same
 
 
+PI_PRIOR = {"length": 4096, "prior_length": 16_384}
+
+
+@torch.no_grad()
+@pytest.mark.parametrize("mode", ["darope", "darope_temp"])
+def test_darope_prior_length_init_is_pi_on_slow_bands(mode: str) -> None:
+    """Coordinate bounded at L = 4096 with prior over P = 16384: at init the slow bands use
+    c = (m + 0.5) * L / P (PI x4, up to the constant offset) and the fast bands stay stock."""
+    pe = PositionalEncoding(PosConfig.from_dict({"mode": mode, "darope": PI_PRIOR}), **OLMO)
+    pos = torch.tensor([[0, 1, 100, 4095, 4096, 9000, 16_383]])
+    x = torch.randn(1, pos.shape[1], OLMO["hidden_size"])
+    cos, sin = pe(5, pos, x, pos[0]).cos[0, :, :, :64], pe(5, pos, x, pos[0]).sin[0, :, :, :64]
+    inv_freq = rope_inv_freq(128, 500_000.0)
+    slow = slow_band_mask(inv_freq, 4096)
+    m = pos[0].double()[:, None]
+    want = torch.where(slow, (m + 0.5) * 4096 / 16_384, m) * inv_freq.double()  # (T, bands)
+    # Slow bands: exact up to fp32 (~1e-7). Fast bands: stock fp32 angles up to 16k rad (~4e-4).
+    for h in (0, 15):
+        for got, ref in ((cos[h].double(), want.cos()), (sin[h].double(), want.sin())):
+            assert torch.allclose(got[:, slow], ref[:, slow], atol=1e-6)
+            assert torch.allclose(got[:, ~slow], ref[:, ~slow], atol=1e-3)
+
+
+@torch.no_grad()
+def test_darope_prior_length_saturates_beyond_prior() -> None:
+    """Past P the prior is clipped: slow-band angles stop changing, fast bands keep rotating."""
+    pe = PositionalEncoding(PosConfig.from_dict({"mode": "darope", "darope": PI_PRIOR}), **OLMO)
+    pos = torch.tensor([[16_384, 40_000]])
+    cos = pe(0, pos, torch.randn(1, 2, OLMO["hidden_size"])).cos[0, :, :, :64]
+    slow = slow_band_mask(rope_inv_freq(128, 500_000.0), 4096)
+    assert torch.allclose(cos[:, 0][..., slow], cos[:, 1][..., slow], atol=1e-4)
+    assert not torch.allclose(cos[:, 0][..., ~slow], cos[:, 1][..., ~slow], atol=1e-2)
+
+
+def test_darope_prior_length_serialization() -> None:
+    """prior_length is left out of the stored dict when unset, so configs saved before the field
+    existed still compare equal in `load_positional`; when set it round-trips."""
+    old = PosConfig.from_dict({"mode": "darope", "darope": {"length": 16_384}})
+    assert "prior_length" not in old.to_dict()["darope"]
+    assert PosConfig.from_dict(old.to_dict()) == old
+    new = PosConfig.from_dict({"mode": "darope", "darope": PI_PRIOR})
+    assert new.to_dict()["darope"]["prior_length"] == 16_384
+    assert PosConfig.from_dict(new.to_dict()) == new
+
+
+def test_darope_prior_length_eps_guard() -> None:
+    """eps is checked against the prior length P (what (m + 0.5) / P is clipped by)."""
+    with pytest.raises(ValueError, match="eps"):
+        make_posext({"mode": "darope", "darope": {"eps": 1e-4, "length": 64, "prior_length": 10_000}})
+    with pytest.raises(ValueError, match="prior_length"):
+        make_posext({"mode": "darope", "darope": {"prior_length": -1}})
+
+
+def test_darope_prior_length_gradients() -> None:
+    """w and alpha get gradients through the PI-prior coordinate."""
+    pe = PositionalEncoding(PosConfig.from_dict({"mode": "darope", "darope": PI_PRIOR}), **OLMO)
+    pos = torch.tensor([[0, 5000, 12_000]])
+    out = pe(2, pos, torch.randn(1, 3, OLMO["hidden_size"]))
+    (out.cos.sum() + out.sin.sum()).backward()
+    assert pe.w.grad[2].abs().sum() > 0 and pe.alpha.grad[2].abs().sum() > 0
+
+
 @pytest.mark.parametrize("pos", [{"mode": "darope", "darope": {"eps": 1e-4}},
                                  {"mode": "learned_freq", "granularity": "head"}])
 def test_per_head_modes_reject_gqa(pos: dict) -> None:

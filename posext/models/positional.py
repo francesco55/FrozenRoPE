@@ -97,8 +97,14 @@ class DaRoPEConfig:
     # None -> native length (positions >= native L saturate at init). A larger value (e.g. 4L)
     # keeps every position up to it distinct; at init the model is then stock RoPE up to it.
     length: int | None = None
-    # Clip for (m + 0.5) / L. Must be < 0.5 / L, otherwise positions inside L get clipped and
-    # the model is no longer identical to stock at initialization.
+    # Length P of the positional prior, beta = logit((m + 0.5) / P), when it differs from the
+    # coordinate length L. None -> P = L (the paper). With L = native and P = 4L, the coordinate
+    # stays bounded in the trained range [0, L] (the paper's mechanism) and starts at
+    # c = (m + 0.5) * L / P, i.e. Position Interpolation by P / L on the slow bands only.
+    # Left out of the saved config when None, so runs saved before this field still load.
+    prior_length: int | None = None
+    # Clip for (m + 0.5) / P. Must be < 0.5 / P, otherwise positions inside P get clipped and
+    # the model no longer matches its intended init (stock RoPE, or PI on slow bands when P > L).
     eps: float = 1e-5
     # Parameter-free RMS normalization of the attention input before projecting with w_h.
     rms_norm_input: bool = True
@@ -142,7 +148,12 @@ class PosConfig:
 
     def to_dict(self) -> dict[str, Any]:
         """Plain nested dict (JSON-serializable), stored in the HF config as `posext`."""
-        return asdict(self)
+        d = asdict(self)
+        if self.darope.prior_length is None:
+            # Optional field added 2026-12-15: omitted when unset, so the configs of earlier runs
+            # (which `load_positional` compares for equality) still match.
+            del d["darope"]["prior_length"]
+        return d
 
     @property
     def learns_freq(self) -> bool:
@@ -289,12 +300,15 @@ class PositionalEncoding(nn.Module):
         per_head = pos.is_darope or (pos.learns_freq and pos.granularity == "head")
         if per_head and n_kv_heads != n_heads:
             raise NotImplementedError("Per-head positional modes assume no GQA (n_kv_heads == n_heads).")
-        if pos.is_darope and not pos.darope.eps < 0.5 / (pos.darope.length or native_len):
-            coord_len = pos.darope.length or native_len
-            raise ValueError(
-                f"darope.eps={pos.darope.eps} must be < 0.5/L={0.5 / coord_len:.3g} "
-                "so that positions inside L are not clipped."
-            )
+        if pos.is_darope:
+            prior_len = pos.darope.prior_length or pos.darope.length or native_len
+            if prior_len <= 0:
+                raise ValueError(f"darope.prior_length must be positive, got {prior_len}")
+            if not pos.darope.eps < 0.5 / prior_len:
+                raise ValueError(
+                    f"darope.eps={pos.darope.eps} must be < 0.5/P={0.5 / prior_len:.3g} "
+                    "(P = prior length) so that positions inside P are not clipped."
+                )
 
         # Fixed buffers (non-persistent: recomputed from the config, never saved).
         self.register_buffer("inv_freq", rope_inv_freq(head_dim, rope_base), persistent=False)
@@ -438,12 +452,13 @@ class PositionalEncoding(nn.Module):
         if hidden_states is None:
             raise ValueError("darope mode needs the attention input hidden_states")
         L, eps = self.pos.darope.length or self.native_len, self.pos.darope.eps
+        P = self.pos.darope.prior_length or L  # prior length; P = L is the paper
         x = hidden_states.float()
         if self.pos.darope.rms_norm_input:
             # OLMo-2's attention input is the un-normalized residual stream; normalize its scale.
             x = x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + 1e-6)
-        # beta_m = logit((m + 0.5) / L), clipped so positions >= L saturate instead of exploding.
-        frac = ((position_ids.float() + 0.5) / L).clamp(eps, 1 - eps)
+        # beta_m = logit((m + 0.5) / P), clipped so positions >= P saturate instead of exploding.
+        frac = ((position_ids.float() + 0.5) / P).clamp(eps, 1 - eps)
         beta = torch.logit(frac)  # (B, T)
         # Content term w_h . x~_m for every head at once.
         content = torch.einsum("btd,hd->bht", x, self.w[layer_idx].float())  # (B, H, T)

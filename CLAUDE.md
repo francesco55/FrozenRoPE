@@ -324,8 +324,17 @@ RQ3 arms (2026-12-14, team decision): **4L is the main setting.** On a frozen ba
 native-L coordinate barely trains past 4k (dc/d(w·x̃) ≈ 0.04 there vs ~1000 mid-window at α = 1),
 so it reduces to a clamp. Swept over lr 3e-4/1e-3/3e-3: `darope_4L` and `darope_temp_4L` (f² init).
 Alternatives (not ablations) at darope_temp_4L's selected lr only (`DAROPE_TEMP_LR` in
-`scripts/scc/queue_experiment_plan.sh`): `darope_temp_native` (native L), `darope_temp_4L_tau1`
-(temperature starts at 1). `darope_init` (native L) is the untrained baseline.
+`scripts/scc/queue_experiment_plan.sh`): `darope_temp_native` (native L). `darope_init` (native L) is the untrained baseline.
+**4L result (2026-12-15, d1214):** the 4L arms do not extend context (passkey@16k 0, val PPL@16k
+>= 78, PPL@4k 30-290 rising with lr). α stays ≈ 1 (Adam moves it at most lr·steps); only w moves,
+and w·x̃ jitters each token's slow-band coordinate (also inside 4k). A coordinate spanning [0, 4L]
+puts slow bands at unseen angles (what the paper's bound avoids), and σ(α·logit p) cannot express
+a uniform compression (endpoints fixed; α < 1 stretches early positions). `darope_temp_4L_tau1` was
+dropped. **`darope.prior_length` P** (default None = L): β = logit((m + 0.5)/P). `darope_pi` /
+`darope_temp_pi` use L = 4096, P = 16384: the coordinate stays in the trained range (the paper's
+bound) and starts at (m + 0.5)/4 = PI ×4 on slow bands, fast bands stock. Swept lr 1e-4/3e-4/1e-3;
+`darope_pi_init` is its untrained baseline. `prior_length` is left out of the saved config when
+None, so earlier runs still load.
 
 ## Freezing
 

@@ -816,12 +816,14 @@ def test_gpu_resources_unpinned_by_default() -> None:
     assert "gpu_type=L40S" in pinned
 
 
-RQ3 = {  # config -> (trainable params at OLMo-2 size, steps, darope length, logit scale at init)
-    "darope_4L": (524_544, 500, 16384, 1.0),
-    "darope_temp_4L": (524_544 + 512, 500, 16384, 1.44),
-    "darope_temp_native": (524_544 + 512, 500, None, 1.44),
-    "darope_temp_4L_tau1": (524_544 + 512, 500, 16384, 1.0),
-    "darope_init": (524_544, 0, None, 1.0),
+RQ3 = {  # config -> (trainable params at OLMo-2 size, steps, darope length, prior length, logit scale at init)
+    "darope_4L": (524_544, 500, 16384, None, 1.0),
+    "darope_temp_4L": (524_544 + 512, 500, 16384, None, 1.44),
+    "darope_temp_native": (524_544 + 512, 500, None, None, 1.44),
+    "darope_init": (524_544, 0, None, None, 1.0),
+    "darope_pi": (524_544, 500, 4096, 16384, 1.0),
+    "darope_temp_pi": (524_544 + 512, 500, 4096, 16384, 1.44),
+    "darope_pi_init": (524_544, 0, 4096, 16384, 1.0),
 }
 
 
@@ -830,14 +832,14 @@ def test_rq3_darope_configs(tmp_path: Path, name: str) -> None:
     """RQ3 configs expand in the pipeline (lr sweep) and build the intended DaRoPE variant."""
     from posext.models.positional import PosConfig, PositionalEncoding
 
-    n_params, steps, length, scale = RQ3[name]
+    n_params, steps, length, prior_length, scale = RQ3[name]
     base = yaml.safe_load((ROOT / "configs" / "rq3" / f"{name}.yaml").read_text())
     variants, _ = pl.expand_variants(base, [("train.lr", ["3e-4", "1e-3", "3e-3"])], tmp_path / "sw")
     assert len(variants) == 3 and all(v.trainable for v in variants)
     cfg = config_from_dict(base)
     assert cfg.train.steps == steps and cfg.data.max_sequences == 500 and cfg.data.seq_len == 16384
     pos = PosConfig.from_dict(cfg.pos)
-    assert pos.darope.length == length
+    assert pos.darope.length == length and pos.darope.prior_length == prior_length
     pe = PositionalEncoding(pos, n_layers=16, n_heads=16, n_kv_heads=16, head_dim=128, hidden_size=2048,
                             rope_base=500_000.0, native_len=4096)
     assert sum(p.numel() for p in pe.parameters()) == n_params

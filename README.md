@@ -40,8 +40,9 @@ TMPDIR=/tmp uv run pytest          # tests on SCC: env.sh puts TMPDIR on project
 | `configs/rq1/learned_freq_{shared,layer,head}.yaml` | yes | learned `a` |
 | `configs/rq1/learned_freq_temp_*.yaml` | yes | learned `a` + AdaScale temp |
 
-RQ3 (DaRoPE): `configs/rq3/` (`darope_4L`, `darope_temp_4L` main; `darope_temp_native`,
-`darope_temp_4L_tau1` alternatives; `darope_init` untrained). RQ4: `configs/rq4/` (positional only,
+RQ3 (DaRoPE): `configs/rq3/` (`darope_4L`, `darope_temp_4L`: 4L coordinate, cannot interpolate;
+`darope_pi`, `darope_temp_pi`: coordinate bounded at 4k with a 16k prior, PI on slow bands at init;
+`darope_temp_native` alternative; `darope_init`, `darope_pi_init` untrained). RQ4: `configs/rq4/` (positional only,
 LoRA Q/K, LoRA all-linear, full FT). **Full FT trains fp32 master weights since 2026-12-14; full-FT
 runs from before then (bf16 weights) are invalid** and refuse to load (set `POSEXT_ALLOW_INVALID_FFT=1` to load one anyway). RQ2 (PoSE) was cut (`Documentation/next_steps_plan.md`);
 its code stays. Old RQ1 follow-up configs: `configs/archive/rq1_followup/`.

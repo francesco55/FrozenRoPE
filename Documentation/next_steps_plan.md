@@ -57,7 +57,15 @@ Proposal RQ3: never applied to a pretrained model before.
   Identity test at init (w = 0, α = 1, temperature at the tuned-YaRN start).
 - [x] Configs (`configs/rq3/`), all 4L unless named: `darope_4L` (no temperature) and `darope_temp_4L`,
   lr 3e-4/1e-3/3e-3; alternatives at darope_temp_4L's selected lr: native L (`darope_temp_native`),
-  τ = 1 start (`darope_temp_4L_tau1`). Main arms queued 2026-12-14 (`d1214_darope_*`); alternatives wait for `DAROPE_TEMP_LR`.
+  τ = 1 start (`darope_temp_4L_tau1`, **dropped 2026-12-15**). Main arms queued 2026-12-14 (`d1214_darope_*`); alternatives wait for `DAROPE_TEMP_LR`.
+- [x] **4L result (2026-12-15):** no extension. Passkey@16k 0 in all six runs, val PPL@16k ≥ 78, and PPL@4k rises
+  with lr (30 / 100 / 290). α stays ≈ 1; only w moves, so w·x̃ jitters slow-band coordinates, inside 4k too.
+  Why: a [0, 4L] coordinate puts slow bands at unseen angles (the paper's bound exists to avoid this), and
+  L·σ(α·logit p) cannot compress positions uniformly (endpoints pinned; α < 1 stretches early positions).
+  Untrained native-L clamp (`darope_init`): val PPL 15.3 / 61.7 / 191 at 4k / 8k / 16k.
+- [ ] **PI-prior DaRoPE (code 2026-12-15, not queued):** `darope.prior_length` P; `darope_pi` and `darope_temp_pi`
+  (L = 4096, P = 16384: bounded like the paper, init = PI ×4 on slow bands), lr 1e-4/3e-4/1e-3, plus
+  `darope_pi_init` (untrained). Queue: `PREFIX=d1215 ONLY=d1215_darope_pi,d1215_darope_temp_pi,d1215_darope_pi_init`.
 - [x] Baseline config: DaRoPE at init (native L), no training (`darope_init`, train.steps = 0). Queued 2026-12-14 (`d1214_darope_init`).
 - [ ] Check against the proposal's hypothesis: does it help where AdaRoPE loses (multikey_2 @16k: 0.4 vs LoRA 24)?
 

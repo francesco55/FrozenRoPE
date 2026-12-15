@@ -1,18 +1,15 @@
-# RQ3 alternative: darope_temp_4L with the temperature started at 1 (tau = 1, gamma = 0).
-# Run at darope_temp_4L's selected lr only.
-name: rq3_darope_temp_4L_tau1
+# RQ3 baseline: darope_pi at initialization, no training (train.steps = 0): PI x4 on the slow
+# bands, stock fast bands, coordinate bounded at native L. Shows what darope_pi's training adds.
+name: rq3_darope_pi_init
 seed: 0
 model: allenai/OLMo-2-0425-1B
 dtype: bfloat16
 attn_implementation: sdpa
 pos:
-  mode: darope_temp
-  init_from_yarn: false  # tau = 1, gamma = 0
-  temp:
-    form: adascale
-    length_source: tokens
+  mode: darope
   darope:
-    length: 16384  # 4L: positions up to 16k stay distinct
+    length: 4096          # coordinate bounded in the native (trained) range, as in the paper
+    prior_length: 16384   # prior over 4L: init c = (m + 0.5) / 4, PI x4 on slow bands only
 data:
   regime: long
   split: train
@@ -22,9 +19,9 @@ data:
   max_chunks_per_book: 1
   num_workers: 0
 train:
-  steps: 500
+  steps: 0
   batch_size: 1
-  lr: 1.0e-3  # overridden by DAROPE_TEMP_LR (darope_temp_4L's selected lr)
+  lr: 1.0e-3  # unused (no training)
   weight_decay: 0.0
   grad_clip: 1.0
   clip_freq: 1.0
@@ -35,14 +32,14 @@ train:
 lora:
   enabled: false
 val:
-  every: 100
+  every: 0  # no training, no in-training validation
   ppl_lengths: [4096, 16384]
   ppl_max_sequences: 8
   passkey_lengths: [16384]
   passkey_depths: [0.0, 0.25, 0.5, 0.75, 1.0]
   passkey_n_per_cell: 6
-output_dir: outputs/rq3_darope_temp_4L_tau1
+output_dir: outputs/rq3_darope_pi_init
 wandb:
   enabled: false
   project: frozenrope
-  run_name: rq3_darope_temp_4L_tau1
+  run_name: rq3_darope_pi_init
