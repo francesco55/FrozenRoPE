@@ -497,6 +497,80 @@ def test_stage_script_and_wrapper_know_retest() -> None:
     assert 'if [[ "${1:-}" == retest ]]' in wrapper
 
 
+# ---- shortctx: MMLU etc. for each sweep's selected model ------------------------------------
+
+
+def test_shortctx_queues_downloads_and_skips(repo: Path) -> None:
+    done = _selected_sweep("s_done")
+    todo = _selected_sweep("s_todo")
+    pending = Path(pl.submit(_submit_args("--name", "s_pending", "--no-ruler"), qsub=lambda c: "777")["sweep_dir"])
+    plan = pl.load_plan(done)
+    best = json.loads((done / "selection.json").read_text())["best"]["name"]
+    out = pl.shortctx_path(plan, best)
+    assert out.name == f"test_shortctx_{best}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps({"limit": None, "headline_metric": "acc_norm", "tasks": {
+        t: {"num_fewshot": s, "acc_norm": 0.5, "acc": 0.4, "n": 1}
+        for t, s in [("mmlu_continuation", 5), ("hellaswag", 0), ("arc_easy", 0), ("piqa", 0)]}}))
+    calls: list[list[str]] = []
+    fetched: list[str] = []
+    args = pl.parse_args(["shortctx", str(done), str(todo), str(pending)])
+    got = pl.shortctx(args, qsub=lambda c: calls.append(c) or str(900 + len(calls)),
+                      queued=lambda j: j == "777", download=fetched.append)
+    assert got == {"s_todo": "901", "s_pending": "902"}  # s_done has every task
+    assert fetched == ["mmlu_continuation:5+hellaswag:0+arc_easy:0+piqa:0"]  # once, before queueing
+    for c in calls:
+        env = c[c.index("-v") + 1]
+        assert "STAGE=shortctx" in env and "SHORTCTX_TASKS=mmlu_continuation:5+hellaswag:0" in env
+        assert "gpus=1" in c and "h_rt=3:00:00" in c and c[c.index("-N") + 1].startswith("sw-shortctx-")
+    assert calls[1][calls[1].index("-hold_jid") + 1] == "777"
+    assert "shortctx acc_norm: mmlu_continuation=0.500" in pl.status(done)
+    # Asking for a task the result lacks queues it again; a smoke (limit) result never counts.
+    calls.clear()
+    args = pl.parse_args(["shortctx", str(done), "--tasks", "mmlu_continuation:5,winogrande:5", "--no-download"])
+    assert pl.shortctx(args, qsub=lambda c: calls.append(c) or "1", queued=lambda j: False,
+                       download=lambda t: pytest.fail("--no-download")) == {"s_done": "1"}
+    assert not pl._shortctx_done(out, "mmlu_continuation:5+winogrande:5")
+    out.write_text(json.dumps({**json.loads(out.read_text()), "limit": 2}))
+    assert not pl._shortctx_done(out, "piqa:0")
+
+
+def test_shortctx_dry_run_submits_and_fetches_nothing(repo: Path) -> None:
+    sweep = _selected_sweep("s_dry")
+    args = pl.parse_args(["shortctx", str(sweep), "--dry-run"])
+    assert pl.shortctx(args, qsub=lambda c: pytest.fail("dry run"), queued=lambda j: False,
+                       download=lambda t: pytest.fail("dry run")) == {}
+
+
+def test_stage_shortctx_command(repo: Path) -> None:
+    sweep = _selected_sweep("s_stage")
+    ran: list[list[str]] = []
+
+    def fake_run(cmd: list[str]) -> None:
+        ran.append(cmd)
+        out = Path(cmd[cmd.index("--out") + 1])
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps({"limit": None, "tasks": {"mmlu_continuation": {"num_fewshot": 5}}}))
+
+    pl.stage_shortctx(sweep, "mmlu_continuation:5", run=fake_run)
+    (cmd,) = ran
+    plan = pl.load_plan(sweep)
+    assert cmd[2] == "posext.eval.shortctx" and "--run" in cmd and cmd[cmd.index("--device") + 1] == "cuda"
+    assert cmd[cmd.index("--out") + 1].endswith(f"test_shortctx_{plan['variants'][0]['name']}.json")
+    pl.stage_shortctx(sweep, "mmlu_continuation:5", run=fake_run)  # already done
+    assert len(ran) == 1
+    pl.stage_shortctx(sweep, "mmlu_continuation:5+piqa:0", run=fake_run)  # piqa missing: runs, commas restored
+    assert ran[-1][ran[-1].index("--tasks") + 1] == "mmlu_continuation:5,piqa:0"
+
+
+def test_stage_script_and_wrapper_know_shortctx() -> None:
+    stage = (ROOT / "scripts" / "scc" / "sweep_stage.qsub").read_text()
+    assert 'shortctx_stage "$SWEEP_DIR" --tasks "${SHORTCTX_TASKS:?' in stage
+    assert "HF_DATASETS_OFFLINE" in stage
+    wrapper = (ROOT / "scripts" / "scc" / "pipeline.sh").read_text()
+    assert 'elif [[ "${1:-}" == shortctx ]]' in wrapper
+
+
 # ---- selection on passkey at the longest length -------------------------------------------
 
 

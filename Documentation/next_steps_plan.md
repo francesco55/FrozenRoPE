@@ -127,5 +127,8 @@ Every headline number is from one seed.
 
 A check of our "frozen weights = no forgetting" claim, not a result in itself.
 
-- [ ] MMLU via lm-eval for every final arm + base (add the task to `posext/eval/shortctx.py`).
+- [x] Code (2026-12-14): `posext/eval/shortctx.py` + `bash scripts/scc/pipeline.sh shortctx <sweeps>`
+  (MMLU 5-shot cloze `mmlu_continuation`, `acc_norm`; HellaSwag/ARC-E/PIQA 0-shot in the same job).
+- [ ] Run on base (`none`), LoRA, FFT and 1-2 positional arms (best AdaRoPE, yarn). For positional-only
+  arms PPL@4k + RULER@4k already cover short context (weights frozen); MMLU matters mainly for RQ4.
 - [ ] Optional, same call: HellaSwag / ARC-E / PIQA (promised in the proposal, never run).

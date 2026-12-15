@@ -71,6 +71,13 @@ Update this list as steps land.
 - [x] 7. `posext/eval/ppl.py`, `passkey.py`, `shortctx.py` (lm-eval), `ruler.py`
   (`setup` / `prepare` / `run` / `score`; RULER's data + scoring, our inference; see notes).
   Shared loading + greedy generation: `posext/eval/common.py`. Tests: `tests/test_ruler.py`.
+  - Short-context retention (2026-12-14, `shortctx.py`): MMLU 5-shot in cloze form
+    (`mmlu_continuation`; letter form is near chance at 1B) + HellaSwag/ARC-E/PIQA 0-shot, headline
+    `acc_norm`, group scores recomputed size-weighted (lm-eval's MMLU group aggregates `acc` only).
+    In-memory model via `load_eval_model` + lm-eval `HFLM` (LoRA/FFT/training-free, no export),
+    `max_length` 4096. Pipeline: `pipeline.sh shortctx <sweeps>` (one job per sweep, selected
+    variant, datasets fetched on the login node, jobs offline) -> `test_shortctx_<v>.json`.
+    A forgetting check (mainly RQ4), not context extension. Tests: `test_shortctx.py`, `test_pipeline.py`.
   - RULER speedups (2026-12-02, opt-in, README "Faster RULER"): `--max-batch-tokens` (left-padded,
     length-sorted batches; `greedy_generate_batch` switches AdaScale to `positions` during the
     call, because `cache_position` counts pads; exact vs batch 1 in fp32 for every mode, tested).

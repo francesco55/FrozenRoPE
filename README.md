@@ -84,9 +84,17 @@ uv run python -m posext.eval.passkey --run outputs/rq1_learned_freq_head --seed 
 uv run python -m posext.eval.ppl --pos-mode yarn --factor 4 --split test
 uv run python -m posext.eval.passkey --pos-mode yarn --factor 4 --seed 1
 
-# Short-context regression (needs --extra eval)
-uv run python -m posext.eval.shortctx --run outputs/rq1_learned_freq_head
+# Short-context retention: MMLU 5-shot (cloze form) + HellaSwag / ARC-E / PIQA 0-shot, at 4k
+# (needs --extra eval; LoRA runs also --extra lora). Same model flags as ppl/passkey, no export.
+uv run python -m posext.eval.shortctx --download-only        # fetch datasets (login node)
+uv run python -m posext.eval.shortctx --pos-mode none --out results/shortctx_none.json
+uv run python -m posext.eval.shortctx --run outputs/rq1_learned_freq_head --tasks mmlu_continuation:5 --out ...
 ```
+
+MMLU is a forgetting check, not context extension (prompts ~1k tokens). It uses
+`mmlu_continuation` (OLMo 2's cloze form for small models; the A/B/C/D letter form is near chance
+at 1B) and reports `acc_norm` (length-normalized, OLMES) with `acc` kept; group scores are
+size-weighted over the 57 subjects. Re-running with the same `--out` adds only missing tasks.
 
 ### RULER (8 needle-in-a-haystack tasks at 4k / 8k / 16k)
 
@@ -236,6 +244,10 @@ uv run python -m posext.pipeline status outputs/sweeps/<name>     # check progre
   test ~3 h at 16k (2.3–2.9 s/sample), much less at 4k / 8k (answers stop early); RULER test
   data generation ~20 min per length, once.
 - **More test prompts later:** `bash scripts/scc/pipeline.sh retest outputs/sweeps/* --passkey-n-per-cell 50`
+- **Short-context retention (MMLU etc.):** `bash scripts/scc/pipeline.sh shortctx outputs/sweeps/<a> outputs/sweeps/<b>`
+  (one GPU job per sweep on its selected variant, waits for `select`; fetches the datasets on the
+  login node first, jobs run offline; `--tasks mmlu_continuation:5` for MMLU only). Result:
+  `results/sweeps/<name>/test_shortctx_<variant>.json`, shown by `status`.
   re-runs test passkey (seed 1) on each sweep's selected model and writes
   `test_passkey_n50_<setting>.json` next to the original; sweeps still running wait for their
   selection. `status` shows the extra result.

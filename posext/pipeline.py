@@ -760,12 +760,23 @@ def job_queued(job_id: str) -> bool:
     return subprocess.run(["qstat", "-j", str(job_id)], check=False, capture_output=True).returncode == 0
 
 
-def retest(args: argparse.Namespace, *, qsub: Callable[[list[str]], str] = run_qsub,
-           queued: Callable[[str], bool] = job_queued) -> dict[str, str]:
-    """Queue one passkey re-test job per sweep (waits for the sweep's select job if still queued)."""
+def queue_after_select(
+    args: argparse.Namespace,
+    *,
+    kind: str,
+    job_stage: str,
+    env: dict[str, str],
+    done: Callable[[dict[str, Any], str], Path | None],
+    qsub: Callable[[list[str]], str],
+    queued: Callable[[str], bool],
+) -> dict[str, str]:
+    """Queue one GPU job per sweep for its selected variant (`retest`, `shortctx`).
+
+    Waits for the sweep's select job if it is still queued; skips sweeps whose select job is gone
+    without a selection (failed), and sweeps where `done(plan, best)` returns an existing result.
+    """
     if not STAGE_SCRIPT.is_file():
         raise SystemExit("run from the repo root (scripts/scc/pipeline.sh does this)")
-    n, prompt = args.passkey_n_per_cell, args.passkey_prompt
     gpu = gpu_resources(args)
     submitted: dict[str, str] = {}
     for sweep_dir in args.sweep_dirs:
@@ -776,26 +787,93 @@ def retest(args: argparse.Namespace, *, qsub: Callable[[list[str]], str] = run_q
         if sel is None and not hold:
             print(f"skip {plan['name']}: no selection.json and its select job is not queued (failed?)")
             continue
-        if sel is not None and not hold and retest_path(plan, sel["best"]["name"], n, prompt).is_file():
-            print(f"skip {plan['name']}: already has {retest_path(plan, sel['best']['name'], n, prompt)}")
-            continue
+        if sel is not None and not hold:
+            existing = done(plan, sel["best"]["name"])
+            if existing is not None:
+                print(f"skip {plan['name']}: already has {existing}")
+                continue
         cmd = ["qsub", "-terse", "-cwd", "-j", "y", "-o", f"{plan['sweep_dir']}/logs/",
-               "-N", _job_name(plan["name"], f"retest{n}" if prompt == "v1" else f"retest{prompt}n{n}"),
-               "-l", f"h_rt={hms(args.hours)}", *gpu]
+               "-N", _job_name(plan["name"], job_stage), "-l", f"h_rt={hms(args.hours)}", *gpu]
         if hold:
             cmd += ["-hold_jid", ",".join(hold)]
-        cmd += ["-v", _forward_env({"SWEEP_DIR": plan["sweep_dir"], "STAGE": "retest", "PASSKEY_N": str(n),
-                                    "PASSKEY_PROMPT": prompt}),
-                str(STAGE_SCRIPT)]
+        cmd += ["-v", _forward_env({"SWEEP_DIR": plan["sweep_dir"], **env}), str(STAGE_SCRIPT)]
         if args.dry_run:
             print(" ".join(cmd))
             continue
         submitted[plan["name"]] = qsub(cmd)
         wait = f" (waits for select job {hold[0]})" if hold else ""
-        print(f"submitted retest {plan['name']:32s} job {submitted[plan['name']]}{wait}")
+        print(f"submitted {kind} {plan['name']:32s} job {submitted[plan['name']]}{wait}")
     if args.dry_run:
         print("(dry run: nothing submitted)")
     return submitted
+
+
+def retest(args: argparse.Namespace, *, qsub: Callable[[list[str]], str] = run_qsub,
+           queued: Callable[[str], bool] = job_queued) -> dict[str, str]:
+    """Queue one passkey re-test job per sweep (waits for the sweep's select job if still queued)."""
+    n, prompt = args.passkey_n_per_cell, args.passkey_prompt
+
+    def done(plan: dict[str, Any], best: str) -> Path | None:
+        path = retest_path(plan, best, n, prompt)
+        return path if path.is_file() else None
+
+    return queue_after_select(
+        args, kind="retest", job_stage=f"retest{n}" if prompt == "v1" else f"retest{prompt}n{n}",
+        env={"STAGE": "retest", "PASSKEY_N": str(n), "PASSKEY_PROMPT": prompt},
+        done=done, qsub=qsub, queued=queued)
+
+
+# ---- short-context retention (MMLU etc.) for each sweep's selected model ------------------
+
+
+def shortctx_path(plan: dict[str, Any], variant: str) -> Path:
+    """Where the short-context (MMLU, ...) result of a variant is written."""
+    return Path(plan["results_dir"]) / f"test_shortctx_{variant}.json"
+
+
+def _shortctx_done(path: Path, tasks: str) -> bool:
+    """Whether `path` already has every task of `tasks` with the same shot count."""
+    from posext.eval.shortctx import parse_task_specs
+
+    res = read_json(path)
+    if res is None or res.get("limit") is not None:
+        return False
+    have = res.get("tasks", {})
+    return all(n in have and have[n].get("num_fewshot") == s for n, s in parse_task_specs(tasks))
+
+
+def stage_shortctx(sweep_dir: Path, tasks: str, *, run: Callable[[list[str]], None] = _run) -> None:
+    """MMLU (+ HellaSwag / ARC-E / PIQA) for the selected variant; adds missing tasks only."""
+    plan, best = load_plan(sweep_dir), _best(sweep_dir)
+    out = shortctx_path(plan, best["name"])
+    if _shortctx_done(out, tasks):
+        logger.info("Already done: %s", out)
+        return
+    run(_py("posext.eval.shortctx", *model_args(best), "--tasks", tasks.replace("+", ","),
+            "--device", "cuda", "--out", str(out)))
+
+
+def shortctx(args: argparse.Namespace, *, qsub: Callable[[list[str]], str] = run_qsub,
+             queued: Callable[[str], bool] = job_queued,
+             download: Callable[[str], None] | None = None) -> dict[str, str]:
+    """Queue one short-context job per sweep. Fetches the datasets first (login node has
+    internet; the jobs run with the HF caches offline)."""
+    tasks = args.tasks.replace(",", "+")  # qsub -v values cannot contain commas
+    if not args.dry_run and not args.no_download:
+        if download is None:
+            from posext.eval.shortctx import download_tasks, parse_task_specs
+
+            download_tasks(parse_task_specs(tasks))
+        else:
+            download(tasks)
+
+    def done(plan: dict[str, Any], best: str) -> Path | None:
+        path = shortctx_path(plan, best)
+        return path if _shortctx_done(path, tasks) else None
+
+    return queue_after_select(args, kind="shortctx", job_stage="shortctx",
+                              env={"STAGE": "shortctx", "SHORTCTX_TASKS": tasks},
+                              done=done, qsub=qsub, queued=queued)
 
 
 def ruler_lengths(plan: dict[str, Any]) -> list[int]:
@@ -955,6 +1033,15 @@ def status(sweep_dir: Path) -> str:
                 lines.append(f"  passkey {n}: acc={res['accuracy']:.3f}  (n={res['n']})  by length {res['by_length']}")
             except (KeyError, TypeError):
                 lines.append(f"  passkey {n}: written (unexpected format)   ({path})")
+        sc_path = shortctx_path(plan, best)
+        sc = read_json(sc_path)
+        if sc is not None:
+            try:
+                metric = sc.get("headline_metric", "acc_norm")
+                cells = "  ".join(f"{t}={r.get(metric, r.get('acc')):.3f}" for t, r in sc["tasks"].items())
+                lines.append(f"  shortctx {metric}: {cells}   ({sc_path})")
+            except (KeyError, TypeError, ValueError, AttributeError):
+                lines.append(f"  shortctx written (unexpected format)   ({sc_path})")
     else:
         lines.append("\nNot selected yet.")
     return "\n".join(lines)
@@ -1037,6 +1124,20 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     sp.add_argument("--n", type=int, required=True)
     sp.add_argument("--prompt", default="v1", choices=("v1", "v2"))
 
+    from posext.eval.shortctx import TASKS as SHORTCTX_TASKS
+
+    sp = sub.add_parser("shortctx", help="queue MMLU (+ HellaSwag/ARC-E/PIQA) for each sweep's selected model")
+    sp.add_argument("sweep_dirs", nargs="+", type=Path, help="outputs/sweeps/<name> (globs are fine)")
+    sp.add_argument("--tasks", default=",".join(SHORTCTX_TASKS), help="comma list of lm-eval task[:num_fewshot]")
+    sp.add_argument("--hours", type=float, default=3.0, help="wall time per job")
+    sp.add_argument("--gpu-type", default=None)
+    sp.add_argument("--gpu-memory", default=DEFAULT_GPU_MEMORY)
+    sp.add_argument("--no-download", action="store_true", help="datasets already cached: skip the fetch")
+    sp.add_argument("--dry-run", action="store_true")
+    sp = sub.add_parser("shortctx_stage", help="(job) short-context eval for one sweep")
+    sp.add_argument("sweep_dir", type=Path)
+    sp.add_argument("--tasks", required=True, help="task[:shots] joined with + or ,")
+
     sp = sub.add_parser("variant", help="(job) train + validate one variant")
     sp.add_argument("sweep_dir", type=Path)
     sp.add_argument("--index", type=int, required=True, help="1-based ($SGE_TASK_ID)")
@@ -1061,6 +1162,10 @@ def main(argv: list[str] | None = None) -> None:
         retest(args)
     elif args.cmd == "retest_stage":
         stage_retest(args.sweep_dir, args.n, args.prompt)
+    elif args.cmd == "shortctx":
+        shortctx(args)
+    elif args.cmd == "shortctx_stage":
+        stage_shortctx(args.sweep_dir, args.tasks)
     elif args.cmd == "variant":
         stage_variant(args.sweep_dir, args.index)
     elif args.cmd == "select":
