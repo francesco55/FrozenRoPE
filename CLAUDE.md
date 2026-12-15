@@ -326,7 +326,7 @@ so it reduces to a clamp. Swept over lr 3e-4/1e-3/3e-3: `darope_4L` and `darope_
 Alternatives (not ablations) at darope_temp_4L's selected lr only (`DAROPE_TEMP_LR` in
 `scripts/scc/queue_experiment_plan.sh`): `darope_temp_native` (native L). `darope_init` (native L) is the untrained baseline.
 **4L result (2026-12-15, d1214):** the 4L arms do not extend context (passkey@16k 0, val PPL@16k
->= 78, PPL@4k 30-290 rising with lr). α stays ≈ 1 (Adam moves it at most lr·steps); only w moves,
+>= 62, PPL@4k 31-319 rising with lr). α stays ≈ 1 (Adam moves it at most lr·steps); only w moves,
 and w·x̃ jitters each token's slow-band coordinate (also inside 4k). A coordinate spanning [0, 4L]
 puts slow bands at unseen angles (what the paper's bound avoids), and σ(α·logit p) cannot express
 a uniform compression (endpoints fixed; α < 1 stretches early positions). `darope_temp_4L_tau1` was
@@ -335,6 +335,11 @@ dropped. **`darope.prior_length` P** (default None = L): β = logit((m + 0.5)/P)
 bound) and starts at (m + 0.5)/4 = PI ×4 on slow bands, fast bands stock. Swept lr 1e-4/3e-4/1e-3;
 `darope_pi_init` is its untrained baseline. `prior_length` is left out of the saved config when
 None, so earlier runs still load.
+**`darope.fast_bands`** (`stock` default | `yarn`, fixed, not trained; left out of the saved config when
+`stock`): the PI-prior arms start with a 4x frequency jump at band 31/32 (val PPL@4k 153-186 untrained),
+which a frozen model cannot absorb and training only partly repairs. `yarn` uses YaRN's ramp (`pos.yarn`) on
+the fast bands, so `darope_temp_yarn` equals tuned YaRN at init (PPL@4k 17.2; baseline = `yarn_tuned`).
+Code requires YaRN to scale every slow band by L/P. Swept lr 3e-5/1e-4/3e-4.
 
 ## Freezing
 

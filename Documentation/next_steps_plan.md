@@ -12,10 +12,10 @@ backbone, and finding retrieval heads (all in the AdaRoPE paper). DaRoPE as a me
 
 | # | Contribution | Status | What would make it hold |
 |---|---|---|---|
-| 1 | **A fair accuracy-vs-trainable-parameters comparison for context extension:** 0 → 17K → ~525K → 1M → 6M → 1.5B parameters, same data, same model, same selection rule. Prior work compares methods under different data and training budgets. | Mostly done. Needs DaRoPE, the full fine-tuning fix and more seeds (steps 1, 3, 4). | Full fine-tuning becomes a valid top end, and the gaps hold up across 3 seeds. |
-| 2 | **DaRoPE added to an existing pretrained model.** It has only been trained from scratch so far, and this gives a point between AdaRoPE and LoRA Q/K. | Planned (step 1) | Any clear result counts, including a negative one. The proposal's hypothesis: it helps with distractors (multikey_2), where AdaRoPE fails. |
+| 1 | **A fair accuracy-vs-trainable-parameters comparison for context extension:** 0 → 17K → ~525K → 1M → 6M → 1.5B parameters, same data, same model, same selection rule. Prior work compares methods under different data and training budgets. | Mostly done. AdaRoPE and LoRA Q/K have 3 seeds; LoRA, full FT and PI-prior DaRoPE running (steps 1, 3, 4). | Full fine-tuning becomes a valid top end, and the gaps hold up across 3 seeds. |
+| 2 | **DaRoPE added to an existing pretrained model.** It has only been trained from scratch so far, and this gives a point between AdaRoPE and LoRA Q/K. | 4L: negative result. PI prior running (step 1). | Any clear result counts, including a negative one. The proposal's hypothesis: it helps with distractors (multikey_2), where AdaRoPE fails. |
 | 3 | **Where extension with positional parameters alone stops working, and why:** a head-level explanation of what still needs W_Q/W_K to change. | Planned (step 2; hypothesis is still a TODO) | The heads AdaRoPE changes overlap with the retrieval heads, and only LoRA Q/K sharpens their attention on the needle. |
-| 4 | **Failure analysis:** which wrong needle each method copies (YaRN copies from the end, AdaRoPE from the start), accuracy by needle position, and AdaRoPE's passkey collapse traced to temperature drift that the LM loss favours. | Done. Single seed. | Recheck with the new seeds (step 4). |
+| 4 | **Failure analysis:** which wrong needle each method copies (YaRN copies from the end, AdaRoPE from the start), accuracy by needle position, and AdaRoPE's passkey collapse traced to temperature drift that the LM loss favours. | Done. Passkey collapse confirmed on 3 seeds; the rest is single seed. | Recheck with the new seeds (step 4). |
 
 Supporting evidence, not contributions on their own: AdaRoPE is better than base at 4k (75.1 vs 72.8) while
 YaRN loses short context; the MMLU forgetting check (step 5); the negative results for PoSE (RULER@16k ≈ 0)
@@ -28,6 +28,8 @@ contribution 3 becomes a description of the heads rather than an explanation; co
 whatever it shows.
 
 ## Steps
+
+Run status below as of 2026-12-15 16:54.
 
 **Where runs go (2026-12-14):** queued from `/projectnb/cs599b1/projects/FrozenRoPE/fdzeolla/FrozenRoPE`
 (inside the shared folder, team ACLs, separate from the `xp_*` / `xpt3_*` runs in the shared checkout), one
@@ -57,17 +59,26 @@ Proposal RQ3: never applied to a pretrained model before.
   Identity test at init (w = 0, α = 1, temperature at the tuned-YaRN start).
 - [x] Configs (`configs/rq3/`), all 4L unless named: `darope_4L` (no temperature) and `darope_temp_4L`,
   lr 3e-4/1e-3/3e-3; alternatives at darope_temp_4L's selected lr: native L (`darope_temp_native`),
-  τ = 1 start (`darope_temp_4L_tau1`, **dropped 2026-12-15**). Main arms queued 2026-12-14 (`d1214_darope_*`); alternatives wait for `DAROPE_TEMP_LR`.
-- [x] **4L result (2026-12-15):** no extension. Passkey@16k 0 in all six runs, val PPL@16k ≥ 78, and PPL@4k rises
-  with lr (30 / 100 / 290). α stays ≈ 1; only w moves, so w·x̃ jitters slow-band coordinates, inside 4k too.
+  τ = 1 start (`darope_temp_4L_tau1`, **dropped 2026-12-15**). Main arms finished 2026-12-15 (`d1214_darope_*`, both selected lr 3e-4); `darope_temp_native` not queued.
+- [x] **4L result (2026-12-15):** no extension. Passkey@16k 0 in all six runs, val PPL@16k ≥ 62, and PPL@4k rises
+  with lr (31 / 97 / 257; with temperature 37 / 100 / 319). Test RULER 4k / 8k / 16k: 0.3 / 0 / 0 (`darope_4L`),
+  1.4 / 0 / 0 (`darope_temp_4L`). α stays ≈ 1; only w moves, so w·x̃ jitters slow-band coordinates, inside 4k too.
   Why: a [0, 4L] coordinate puts slow bands at unseen angles (the paper's bound exists to avoid this), and
   L·σ(α·logit p) cannot compress positions uniformly (endpoints pinned; α < 1 stretches early positions).
-  Untrained native-L clamp (`darope_init`): val PPL 15.3 / 61.7 / 191 at 4k / 8k / 16k.
-- [ ] **PI-prior DaRoPE (code 2026-12-15, not queued):** `darope.prior_length` P; `darope_pi` and `darope_temp_pi`
+  Untrained native-L clamp (`darope_init`): val PPL 15.3 / 61.7 / 191 at 4k / 8k / 16k, test RULER 72.7 / 0 / 0.
+- [ ] **PI-prior DaRoPE (queued 2026-12-15, training):** `darope.prior_length` P; `darope_pi` and `darope_temp_pi`
   (L = 4096, P = 16384: bounded like the paper, init = PI ×4 on slow bands), lr 1e-4/3e-4/1e-3, plus
-  `darope_pi_init` (untrained). Queue: `PREFIX=d1215 ONLY=d1215_darope_pi,d1215_darope_temp_pi,d1215_darope_pi_init`.
-- [x] Baseline config: DaRoPE at init (native L), no training (`darope_init`, train.steps = 0). Queued 2026-12-14 (`d1214_darope_init`).
+  `darope_pi_init` (untrained). Sweeps: `d1215_darope_pi`, `d1215_darope_temp_pi`, `d1215_darope_pi_init`.
+  Review 2026-12-15: the code matches the paper, but the init is broken (val PPL@4k 153, 186 with temperature):
+  slow bands ×1/4 next to stock fast bands is a 4x frequency jump. Training mostly repairs it (best: 20.2 / 18.7 at
+  4k / 16k vs AdaRoPE 15.7 / 13.5). Lowest lr (1e-4) had the best val PPL. No extra seeds for these arms.
+  Val RULER 4k / 8k / 16k so far: `darope_temp_pi` at 3e-4 21.0 / 11.8 / 0.3, untrained 0 / 0 / 0; other lrs running.
+- [ ] **DaRoPE on top of tuned YaRN (`darope_temp_yarn`, code 2026-12-15, not queued):** `darope.fast_bands: yarn`
+  puts YaRN's fixed ramp on the fast bands, so the untrained model is tuned YaRN (val PPL@4k 17.2). lr 3e-5/1e-4/3e-4
+  (add 1e-5 if 3e-5 wins). Baseline: `yarn_tuned`; compare with AdaRoPE. Sweep: `d1215_darope_temp_yarn`.
+- [x] Baseline config: DaRoPE at init (native L), no training (`darope_init`, train.steps = 0). Finished 2026-12-15 (`d1214_darope_init`).
 - [ ] Check against the proposal's hypothesis: does it help where AdaRoPE loses (multikey_2 @16k: 0.4 vs LoRA 24)?
+  4L: no (0). PI prior: pending.
 
 ## 2. Head analysis
 
@@ -81,11 +92,12 @@ Proposal RQ3: never applied to a pretrained model before.
 
 ## 3. Full fine-tuning fix
 
-The current full-FT arm trains bf16 weights without fp32 master weights, so only 16–20% of weights ever
+The old full-FT arm (`xp_fft_yarn`) trained bf16 weights without fp32 master weights, so only 16–20% of weights ever
 changed. It is not a valid top of the comparison yet.
 
-- [x] Rerun with fp32 master weights + bf16 autocast (ported 2026-12-14 into `train.full_ft`), as a new sweep
-  `d1214_fft_yarn` (not `xp_fft_yarn`: the pipeline would treat that sweep as finished or refuse the new plan). Queued 2026-12-14.
+- [ ] Rerun with fp32 master weights + bf16 autocast (ported 2026-12-14 into `train.full_ft`), as a new sweep
+  `d1214_fft_yarn` (not `xp_fft_yarn`: the pipeline would treat that sweep as finished or refuse the new plan). Code done;
+  all 4 lrs trained 2026-12-15, 3 of 4 validated; selection ~17:30, then test and MMLU start on their own.
 - [ ] **Compare old (bf16, invalid) vs new (fp32-master) full FT directly:** `xp_fft_yarn` vs
   `d1214_fft_yarn`, same protocol: test RULER (avg + per task/length), passkey, PPL; selected lr; training/val
   curves; share of weights that moved vs base. Says how much the bug cost and whether the old FFT conclusions
@@ -95,10 +107,12 @@ changed. It is not a valid top of the comparison yet.
   ways. Upward: the bf16 bug froze large weights but gave small ones full updates, and 3e-5 won at the top edge
   every time. Downward: real updates at batch 1 (16k tokens/step, much noisier than the 2e-5 used by
   YaRN/PoSE/LongLoRA at large batch), constant lr and no warmup may forget at 3e-5. Extend to 3e-4 if 1e-4 wins.
+  **Val RULER avg / @16k:** 3e-6 63.8 / 55.1, **1e-5 67.7 / 59.4**, 3e-5 66.5 / 58.5. 1e-4 still running but far behind
+  (4k 62.2, 8k 52.1; val PPL@16k 17.0 vs 13.4), so no 3e-4 run. 1e-5 vs 3e-5 is close (0.9 pts @16k).
   Training is cheap (bf16 run: 19 min on an L40S), so each point costs mostly validation RULER.
   `--train-hours 4` (was 10).
 - [ ] Check that weights move (diff vs base) before trusting the numbers (`logs/smoke_fft32.sh` does this for
-  the smoke run; repeat on the selected variant).
+  the smoke run, passed 2026-12-15: 100% of linear weights moved; repeat on the selected variant).
 - [ ] `fft_pos` is optional (not in the trimmed set); if run, it uses xpt3's tuned-YaRN init + pos lr 3e-3.
 
 **Disk (fp32 full FT, per variant ≈ 18 GB):** `full.safetensors` ≈ 6 GB (fp32, was 3 GB in bf16) and
@@ -120,16 +134,22 @@ LoRA / positional-only / DaRoPE runs are MBs, no clearing needed.
 
 ## 4. More seeds
 
-Every headline number is from one seed.
+AdaRoPE and LoRA Q/K have 3 seeds; every other trained arm still has one.
 
 - [ ] Seeds 1 and 2 at the selected lr for AdaRoPE, LoRA Q/K, LoRA, full FT (after the fix) and DaRoPE.
   YaRN is training-free: no extra seeds. One sweep per arm and seed (`<prefix>_<arm>_s<seed>`, seed arms in
   `queue_experiment_plan.sh`), no lr sweep and **no RULER validation** (one variant, nothing to select).
-  Ready now: `pos_only` (= `xpt3_pos_only`, lr 3e-3, tuned-YaRN init), `lora_qk_yarn` (3e-4), `lora_all_yarn`
-  (3e-4; first queued at 1e-4 by mistake, requeued 2026-12-15). FFT and DaRoPE wait for their selected lr (`FFT_LR`, `DAROPE_LR`, `DAROPE_TEMP_LR`).
-  Seed 0 of these arms ran on the 2026-12-03 code (adithyad's tree); seeds 1-2 on the current code (changes
+  Done (2026-12-15): `pos_only` and `lora_qk_yarn`, s1 + s2. `lora_all_yarn` s1 + s2: trained, tests running or
+  queued. `fft_yarn` s1 + s2: queued 16:51 at 1e-5, before the official selection; check that
+  `d1214_fft_yarn/selection.json` picks 1e-5, otherwise rerun them.
+  Settings: `pos_only` (= `xpt3_pos_only`, lr 3e-3, tuned-YaRN init), `lora_qk_yarn` (3e-4), `lora_all_yarn`
+  (3e-4; first queued at 1e-4 by mistake, requeued 2026-12-15). `fft_yarn` (1e-5).
+  DaRoPE: no seeds for the 4L and PI-prior arms (no extension).
+  Seed 0 of these arms (except `fft_yarn`) ran on the 2026-12-03 code (adithyad's tree); seeds 1-2 on the current code (changes
   since touch DaRoPE and full FT only). Say so in the report.
-- [ ] Report mean ± spread, and recheck the claims that depend on small gaps (AdaRoPE vs LoRA Q/K at 16k).
+- [ ] Report mean ± spread, and recheck the claims that depend on small gaps. AdaRoPE vs LoRA Q/K, 3 seeds (mean ± std),
+  test RULER @16k: 57.0 ± 0.5 vs 60.3 ± 0.8 (no overlap); average over lengths: 66.0 ± 0.6 vs 67.8 ± 0.9.
+  multikey_2 @16k: 0.4 / 0.4 / 0.6 vs 12.4 / 9.0 / 18.8. AdaRoPE passkey@16k: 0.06 / 0.01 / 0.01.
 
 ## 5. MMLU (forgetting check)
 
@@ -139,4 +159,8 @@ A check of our "frozen weights = no forgetting" claim, not a result in itself.
   (MMLU 5-shot cloze `mmlu_continuation`, `acc_norm`; HellaSwag/ARC-E/PIQA 0-shot in the same job).
 - [ ] Run on base (`none`), LoRA, FFT and 1-2 positional arms (best AdaRoPE, yarn). For positional-only
   arms PPL@4k + RULER@4k already cover short context (weights frozen); MMLU matters mainly for RQ4.
-- [ ] Optional, same call: HellaSwag / ARC-E / PIQA (promised in the proposal, never run).
+  Done 2026-12-15 (MMLU acc_norm): base 40.1, yarn_tuned 39.2, LoRA Q/K (seed 1) 39.6. Queued: LoRA (seed 1) and
+  FFT (seed 0, waits for select).
+  **Failed:** `xpt3_pos_only`, `xpt3_lora_qk_pos`, `xpt3_lora_all_pos`. `load_trained` refuses runs saved before
+  `darope.length` existed (strict config check). For AdaRoPE, `d1214_pos_only_s1` can be used instead.
+- [ ] HellaSwag / ARC-E / PIQA (promised in the proposal): run in the same jobs, same status.
