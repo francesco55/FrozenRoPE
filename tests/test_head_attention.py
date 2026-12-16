@@ -145,3 +145,36 @@ def test_content_rank_skips_whitespace_token():
     p.answer_text_tokens = []  # unknown text: falls back to the first token
     res = ha.probe_heads(model, p)
     assert res["gold_content_logprob"] == res["gold_token_logprobs"][0]
+
+
+def test_distractor_and_copy_stats():
+    model = make_posext({})
+    p = _probe(T=40, ans=3, needle=(10, 13))
+    p.distractor_mask = [20 <= j < 23 for j in range(40)]
+    res = ha.probe_heads(model, p, keep_probs=True)
+    ids = torch.tensor(p.prompt_ids + p.answer_ids)
+    for layer, probs in res["_probs"].items():
+        dmask = torch.tensor(p.distractor_mask + [False] * 3)
+        expect = (probs * dmask).sum(-1).mean(-1)
+        torch.testing.assert_close(torch.tensor(res["heads"]["distractor"][layer]), expect, atol=1e-5, rtol=1e-4)
+        nmask = torch.tensor(p.needle_mask + [False] * 3)
+        top = probs.argmax(-1)
+        hit = nmask[top] & (ids[top] == torch.tensor(p.answer_ids)[None, :])
+        torch.testing.assert_close(torch.tensor(res["heads"]["copy"][layer]), hit.float().mean(-1))
+
+
+def test_copy_score_is_one_when_head_attends_to_matching_needle_token():
+    rec = ha._Recorder(torch.tensor([3, 4]), torch.tensor([False, True, True, False, False, False]), 1, 2,
+                       ids=torch.tensor([9, 7, 8, 5, 7, 8]), targets=torch.tensor([7, 8]),
+                       content=torch.tensor([True, True]))
+    top = torch.tensor([[1, 2], [0, 3]])   # head 0 copies 7 then 8 from the needle; head 1 never does
+    torch.testing.assert_close(rec._copy(top, rec.needle), torch.tensor([1.0, 0.0]))
+
+
+def test_ruler_probe_marks_distractors():
+    text = ("x One of the special magic numbers for a-b is: 1111. y "
+            "One of the special magic numbers for c-d is: 2222. z")
+    row = {"index": 0, "input": text, "answer_prefix": "", "outputs": ["2222"]}
+    p = ha.ruler_probe(_Tok(), row, "niah_multikey_1", 4096)
+    marked = "".join(c for c, m in zip(text, p.distractor_mask) if m)
+    assert marked == "1111"

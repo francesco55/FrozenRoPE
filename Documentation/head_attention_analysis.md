@@ -6,6 +6,10 @@ LoRA QK + pos (`rq4_lora_temp_head_yarn__lr3e-4`) from the shared SCC checkout,
 (usage in its docstring), figures `scripts/analysis/plot_head_attention.py`; jobs `scripts/scc/head_attention.qsub` (SCC job 9210877) and
 `scripts/scc/head_causal.qsub` (job 9211879). Results: `outputs/head_attention/`.
 
+> **Full-FT caveat (2026-12-15):** the `xpt3_fft_pos` run used in the test-split table trained bf16 weights without
+> fp32 master weights and is **invalid** (most backbone weights never moved; see `depth_analysis.md` on
+> feature/depth-evaluation-metrics). Its row is kept for the record but not used in any conclusion here.
+
 ## Verdict
 
 - **Pos-only finds the passkey but loses it in the late layers.** Its early retrieval head (L4H1) puts 62% of its
@@ -28,8 +32,8 @@ LoRA QK + pos (`rq4_lora_temp_head_yarn__lr3e-4`) from the shared SCC checkout,
 - **Pos-only's late-layer positions are part of the cause, not all of it.** Putting the YaRN start values back into
   layers 11–13 only lifts pos-only from 2% to 20% (key-digit log-prob −4.8 → −3.4, about 40% of the way to YaRN);
   doing the same in layers 0–2 makes it worse (−7.7). All layers back to YaRN gives 76%.
-- **Conclusion: the failure is located in the late needle heads (layers 8–13), but the fix is not.** Every
-  backbone-training arm restores those heads, yet LoRA on early layers 0–5 repairs passkey as well as LoRA on late
+- **Conclusion: the failure is located in the late needle heads (layers 8–13), but the fix is not.** Both LoRA
+  arms (QK and all-linear) restore those heads, yet LoRA on early layers 0–5 repairs passkey as well as LoRA on late
   layers, and no layer subset matches LoRA on all layers. Early-layer LoRA works *by* restoring the late heads
   (0.08 → 0.39), and passkey@16k tracks late-head needle attention across every model tested. Positions explain
   part of the late-head loss.
@@ -156,9 +160,9 @@ RULER test split, 100 per task and length; passkey seed 7, 20 prompts per depth.
 | Pos-only | **4%** | −4.96 | **0.08** | **0.086** | 0.040 | 0.59 |
 | LoRA QK + pos | 100% | −0.58 | 0.60 | 0.219 | 0.052 | 0.61 |
 | LoRA all + pos | 100% | −0.54 | 0.60 | 0.222 | 0.053 | 0.62 |
-| Full FT + pos | 100% | −0.41 | 0.58 | 0.213 | 0.054 | 0.61 |
+| Full FT + pos (invalid, see caveat) | 100% | −0.41 | 0.58 | 0.213 | 0.054 | 0.61 |
 
-Confirms the validation picture with 4× the data, and generalizes it: all three backbone-training arms fix passkey
+Confirms the validation picture with 4× the data, and generalizes it: both LoRA arms fix passkey
 the same way, by restoring needle attention in layers 8–13; layers 0–7 are the same in every trained model.
 
 ## LoRA on a subset of layers (jobs 9211993, 9211994, 9212028)

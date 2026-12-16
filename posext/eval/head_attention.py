@@ -31,6 +31,7 @@ import argparse
 import json
 import logging
 import math
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -45,7 +46,8 @@ from posext.eval.common import add_model_args, greedy_generate, load_eval_model,
 
 logger = logging.getLogger("posext.eval.head_attention")
 
-STATS = ("needle", "sink", "local", "entropy", "argmax_needle")
+STATS = ("needle", "sink", "local", "entropy", "argmax_needle", "distractor", "argmax_distractor", "copy")
+NEEDLE_RE = re.compile(r"One of the special magic \w+ for (\S+) is: ([^\s.]+(?:\.\d+)?)")
 SINGLE_ANSWER_TASKS = (
     "niah_single_1", "niah_single_2", "niah_single_3",
     "niah_multikey_1", "niah_multikey_2", "niah_multikey_3",
@@ -65,6 +67,7 @@ class Probe:
     gold: str                  # what scoring looks for in the generation
     index: int
     answer_text_tokens: list[str] = field(default_factory=list)  # decoded answer tokens (whitespace check)
+    distractor_mask: list[bool] = field(default_factory=list)  # per prompt token: other needles' values (RULER)
 
 
 # ----------------------------------------------------------------------------------------
@@ -74,9 +77,24 @@ class Probe:
 class _Recorder:
     """Collects per-layer statistics of the selected query rows during one forward pass."""
 
-    def __init__(self, rows: torch.Tensor, needle: torch.Tensor, sink_tokens: int, local_tokens: int):
+    def __init__(
+        self,
+        rows: torch.Tensor,
+        needle: torch.Tensor,
+        sink_tokens: int,
+        local_tokens: int,
+        *,
+        distractor: torch.Tensor | None = None,
+        ids: torch.Tensor | None = None,
+        targets: torch.Tensor | None = None,
+        content: torch.Tensor | None = None,
+    ):
         self.rows = rows                  # (R,) query indices
         self.needle = needle              # (T,) bool
+        self.distractor = distractor if distractor is not None else torch.zeros_like(needle)
+        self.ids = ids                    # (T,) token ids (for the copy score)
+        self.targets = targets            # (R,) token each row predicts
+        self.content = content            # (R,) bool: row predicts a non-whitespace token
         self.sink_tokens = sink_tokens
         self.local_tokens = local_tokens
         self.stats: dict[int, dict[str, torch.Tensor]] = {}  # layer -> stat -> (H,)
@@ -101,6 +119,7 @@ class _Recorder:
         if self.keep_probs:
             self.probs[layer] = p.cpu()
         needle = self.needle.to(q.device)
+        distractor = self.distractor.to(q.device)
         sink = keys < self.sink_tokens
         local = (keys[None, :] <= self.rows[:, None]) & (keys[None, :] > self.rows[:, None] - self.local_tokens)
         ent = -(p * torch.log(p.clamp_min(1e-30))).sum(-1)       # (H, R)
@@ -111,7 +130,23 @@ class _Recorder:
             "local": (p * local[None]).sum(-1).mean(-1).cpu(),
             "entropy": ent.mean(-1).cpu(),
             "argmax_needle": needle[top].float().mean(-1).cpu(),
+            "distractor": (p * distractor).sum(-1).mean(-1).cpu(),
+            "argmax_distractor": distractor[top].float().mean(-1).cpu(),
+            "copy": self._copy(top, needle),
         }
+
+    def _copy(self, top: torch.Tensor, needle: torch.Tensor) -> torch.Tensor:
+        """Retrieval-head copy score (Wu et al. 2024), teacher forced: share of content answer rows whose
+        most-attended key is a needle token equal to the token the row predicts."""
+        H = top.shape[0]
+        if self.ids is None or self.targets is None:
+            return torch.zeros(H)
+        ids, tg = self.ids.to(top.device), self.targets.to(top.device)
+        hit = needle[top] & (ids[top] == tg[None, :])                     # (H, R)
+        c = self.content.to(top.device) if self.content is not None else torch.ones_like(tg, dtype=torch.bool)
+        if not bool(c.any()):
+            return torch.zeros(H)
+        return hit[:, c].float().mean(-1).cpu()
 
 
 @contextmanager
@@ -167,7 +202,16 @@ def probe_heads(
     T, P = len(ids), len(probe.prompt_ids)
     rows = torch.arange(P - 1, T - 1, device=device)          # rows predicting the answer tokens
     needle = torch.tensor(probe.needle_mask + [False] * len(probe.answer_ids), device=device)
-    rec = _Recorder(rows, needle, sink_tokens, local_tokens)
+    pad = [False] * len(probe.answer_ids)
+    distractor = torch.tensor((probe.distractor_mask or [False] * P) + pad, device=device)
+    content = torch.tensor(
+        [bool(t.strip()) for t in probe.answer_text_tokens] if probe.answer_text_tokens else [True] * len(probe.answer_ids),
+        device=device,
+    )
+    rec = _Recorder(
+        rows, needle, sink_tokens, local_tokens, distractor=distractor,
+        ids=torch.tensor(ids, device=device), targets=torch.tensor(probe.answer_ids, device=device), content=content,
+    )
     rec.keep_probs = keep_probs
     x = torch.tensor([ids], device=device)
     with record_attention(base, rec):
@@ -249,13 +293,17 @@ def ruler_probe(tokenizer, row: dict[str, Any], task: str, length: int) -> Probe
         start = row["input"].find(gold, start + 1)
     if not spans:
         return None
-    mask = [any(a < e and b > s for s, e in spans) and b > a for a, b in enc["offset_mapping"]]
+    offsets = enc["offset_mapping"]
+    mask = [any(a < e and b > s for s, e in spans) and b > a for a, b in offsets]
+    # Distractors: the values of every other needle line ("... for KEY is: VALUE") in the input.
+    dspans = [m.span(2) for m in NEEDLE_RE.finditer(row["input"]) if m.group(2) != gold]
+    dmask = [any(a < e and b > s for s, e in dspans) and b > a for a, b in offsets]
     idx = [j for j, m in enumerate(mask) if m]
     answer = tokenizer(" " + gold, add_special_tokens=False)["input_ids"]
     n = len(enc["input_ids"])
     depth = (sum(idx) / len(idx)) / n
     return Probe(task, length, depth, list(enc["input_ids"]), answer, mask, gold, int(row["index"]),
-                 [tokenizer.decode([t]) for t in answer])
+                 [tokenizer.decode([t]) for t in answer], dmask)
 
 
 def ruler_probes(tokenizer, tasks: tuple[str, ...], lengths: tuple[int, ...], n: int, split: str) -> list[Probe]:
@@ -397,7 +445,7 @@ def summarize_samples(samples: list[dict[str, Any]], top_k: int = 10) -> dict[st
         for name, sub in (("all", ss), ("correct", [s for s in ss if s["correct"]]),
                           ("wrong", [s for s in ss if not s["correct"]])):
             if sub:
-                entry[name] = {st: _mean([s["heads"][st] for s in sub]) for st in STATS}
+                entry[name] = {st: _mean([s["heads"][st] for s in sub]) for st in STATS if st in sub[0]["heads"]}
                 entry[name]["gold_first_rank_median"] = float(
                     torch.tensor([s["gold_first_rank"] for s in sub]).float().median())
                 if all("gold_content_rank" in s for s in sub):

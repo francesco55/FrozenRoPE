@@ -48,6 +48,9 @@ declare -A MODELS=(
   [lora_qk_pos]="--run $SWEEPS/xpt3_lora_qk_pos/runs/rq4_lora_temp_head_yarn__lr3e-4"
   [lora_all_pos]="--run $SWEEPS/xpt3_lora_all_pos/runs/rq4_lora_all_temp_head_yarn__lr1e-4"
   [fft_pos]="--run $SWEEPS/xpt3_fft_pos/runs/rq4_fft_temp_head_yarn__lr_backbone3e-5"
+  # earlier pos-only checkpoints (test passkey@16k ~78% vs 6% final; Francesco's xpt3_pos_only_snap_* sweeps)
+  [pos_snap_lr3e-3_s100]="--run $SWEEPS/xpt3_pos_only/runs/rq4_pos_only_temp_head_yarn__lr3e-3/snapshots/step_100"
+  [pos_snap_lr1e-3_s200]="--run $SWEEPS/xpt3_pos_only/runs/rq4_pos_only_temp_head_yarn__lr1e-3/snapshots/step_200"
   # LoRA QK on a subset of layers (configs/rq4/lora_qk_L*_temp_head_yarn.yaml, trained in this checkout)
   [lora_L0_5]="--run outputs/rq4_lora_qk_L0_5_temp_head_yarn"
   [lora_L8_13]="--run outputs/rq4_lora_qk_L8_13_temp_head_yarn"
