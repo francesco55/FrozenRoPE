@@ -40,7 +40,9 @@ OUT="${OUT:-outputs/head_attention/causal2}"
 # Head lists by rule (posext/eval/head_sets.py `sets`), not typed in by hand (F8).
 HEAD_SETS="${HEAD_SETS:-outputs/head_attention/head_sets.json}"
 PK_N="${PK_N:-20}"   # passkey prompts per depth (5 depths -> 100 per variant)
-POS="--run $SWEEPS/xpt3_pos_only/runs/rq4_pos_only_temp_head_yarn__lr3e-3"
+# POS_RUN: any pos-only run (default xpt3 seed 0), e.g. Francesco's seeds
+#   /projectnb/cs599b1/projects/FrozenRoPE/fdzeolla/FrozenRoPE/outputs/sweeps/d1214_pos_only_s1/runs/rq4_pos_only_temp_head_yarn
+POS="--run ${POS_RUN:-$SWEEPS/xpt3_pos_only/runs/rq4_pos_only_temp_head_yarn__lr3e-3}"
 LORA="--run $SWEEPS/xpt3_lora_qk_pos/runs/rq4_lora_temp_head_yarn__lr3e-4"
 heads() { "${PY[@]}" -m posext.eval.head_sets get "$HEAD_SETS" "$1"; }
 LATE_NEEDLE="$(heads late_needle)"
@@ -53,6 +55,11 @@ declare -A V=(
   [pos_reset_both]="$POS --reset-pos-params tau,gamma,a"
   [pos_reset_temp_8_13]="$POS --reset-pos-params tau,gamma --reset-pos-layers 8,9,10,11,12,13"
   [pos_reset_freq_8_13]="$POS --reset-pos-params a --reset-pos-layers 8,9,10,11,12,13"
+  # Finer split of the frequency reset (which layers' frequencies matter).
+  [pos_reset_freq_0_7]="$POS --reset-pos-params a --reset-pos-layers 0,1,2,3,4,5,6,7"
+  [pos_reset_freq_8_10]="$POS --reset-pos-params a --reset-pos-layers 8,9,10"
+  [pos_reset_freq_11_13]="$POS --reset-pos-params a --reset-pos-layers 11,12,13"
+  [pos_reset_freq_14_15]="$POS --reset-pos-params a --reset-pos-layers 14,15"
   # Step 4 (F5): LoRA QK + pos, knock-outs vs matched random controls (same heads per layer).
   [lora_none]="$LORA"
   [lora_ko_late_needle]="$LORA --knockout $LATE_NEEDLE"

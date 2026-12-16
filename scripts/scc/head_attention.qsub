@@ -40,6 +40,12 @@ OUT="${OUT:-outputs/head_attention}"
 SPLIT="${SPLIT:-validation}"   # RULER split
 N="${N:-25}"                  # RULER samples per (task, length)
 PK_N="${PK_N:-10}"            # passkey prompts per (length, depth)
+TASKS="${TASKS:-passkey ruler}"  # which parts to run
+# PK_NEW=1: passkey with paired prompts across runs and per-answer-row stats (digit needle is always on
+# since 2026-12-16). Off by default so reruns of older settings stay comparable.
+PK_FLAGS=""
+if [[ "${PK_NEW:-0}" == 1 ]]; then PK_FLAGS="--paired-seeds --row-stats"; fi
+D1214="${D1214:-/projectnb/cs599b1/projects/FrozenRoPE/fdzeolla/FrozenRoPE/outputs/sweeps}"  # Francesco's runs
 YARN=(--pos-mode yarn --factor 4.0 --beta-fast 64.0 --beta-slow 2.0 --attention-factor 1.2)
 declare -A MODELS=(
   [stock]="--pos-mode none"
@@ -55,14 +61,29 @@ declare -A MODELS=(
   [lora_L0_5]="--run outputs/rq4_lora_qk_L0_5_temp_head_yarn"
   [lora_L8_13]="--run outputs/rq4_lora_qk_L8_13_temp_head_yarn"
   [lora_L11_13]="--run outputs/rq4_lora_qk_L11_13_temp_head_yarn"
+  # Francesco's "+ YaRN" arms (the report's comparison) and extra pos-only seeds (d1214_*).
+  # Seed 0 of LoRA QK/all + YaRN is in the old checkout (xp_*, not group-readable yet).
+  [pos_only_s1]="--run $D1214/d1214_pos_only_s1/runs/rq4_pos_only_temp_head_yarn"
+  [pos_only_s2]="--run $D1214/d1214_pos_only_s2/runs/rq4_pos_only_temp_head_yarn"
+  [lora_qk_yarn_s1]="--run $D1214/d1214_lora_qk_yarn_s1/runs/rq4_lora_qk_yarn_tuned"
+  [lora_qk_yarn_s2]="--run $D1214/d1214_lora_qk_yarn_s2/runs/rq4_lora_qk_yarn_tuned"
+  [lora_all_yarn_s1]="--run $D1214/d1214_lora_all_yarn_s1/runs/rq4_lora_all_yarn_tuned"
+  [lora_all_yarn_s2]="--run $D1214/d1214_lora_all_yarn_s2/runs/rq4_lora_all_yarn_tuned"
+  [fft_yarn]="--run $D1214/d1214_fft_yarn/runs/rq4_fft_yarn_tuned__lr1e-5"  # selected lr (selection.json)
+  [fft_yarn_s1]="--run $D1214/d1214_fft_yarn_s1/runs/rq4_fft_yarn_tuned"
+  [fft_yarn_s2]="--run $D1214/d1214_fft_yarn_s2/runs/rq4_fft_yarn_tuned"
 )
 # NAMES picks a subset, e.g. -v NAMES="pos_only lora_qk_pos"
 for name in ${NAMES:-stock yarn_tuned pos_only lora_qk_pos lora_all_pos fft_pos}; do
-  # shellcheck disable=SC2086
-  "${PY[@]}" -m posext.eval.head_attention run ${MODELS[$name]} --device cuda \
-    --task passkey --lengths 4096 16384 --n-per-cell "$PK_N" --out "$OUT/${name}_passkey.json"
-  # shellcheck disable=SC2086
-  "${PY[@]}" -m posext.eval.head_attention run ${MODELS[$name]} --device cuda \
-    --task ruler --lengths 4096 16384 --n "$N" --split "$SPLIT" --max-new-tokens 48 --out "$OUT/${name}_ruler.json"
+  if [[ " $TASKS " == *" passkey "* && ! -f "$OUT/${name}_passkey.json" ]]; then
+    # shellcheck disable=SC2086
+    "${PY[@]}" -m posext.eval.head_attention run ${MODELS[$name]} --device cuda \
+      --task passkey --lengths 4096 16384 --n-per-cell "$PK_N" $PK_FLAGS --out "$OUT/${name}_passkey.json"
+  fi
+  if [[ " $TASKS " == *" ruler "* && ! -f "$OUT/${name}_ruler.json" ]]; then
+    # shellcheck disable=SC2086
+    "${PY[@]}" -m posext.eval.head_attention run ${MODELS[$name]} --device cuda \
+      --task ruler --lengths 4096 16384 --n "$N" --split "$SPLIT" --max-new-tokens 48 --out "$OUT/${name}_ruler.json"
+  fi
 done
 "${PY[@]}" -m posext.eval.head_attention summarize "$OUT"/*.json
