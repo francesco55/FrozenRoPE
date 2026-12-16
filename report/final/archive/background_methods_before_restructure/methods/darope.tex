@@ -1,0 +1,20 @@
+% !TEX root = ../../main.tex
+% RQ3. Text moved unchanged from the midway Future Work section: still in the future tense.
+% Missing: the temperature variant, the PI prior (darope.prior_length) and YaRN on the fast bands (darope.fast_bands); configs/rq3/.
+
+\subsection{Content-dependent positions}
+\label{sec:darope}
+
+\paragraph{DaRoPE (RQ3).}
+Learned frequencies still tie slow-band angles to position, so they grow without bound beyond $L$. Following DaRoPE \citep{levy2026darope}, each head will replace position $m$ on the slow bands with a learned, content-dependent coordinate
+\begin{equation}
+c_h(x_m) = L\,\sigma\!\Big(w_h^\top \tilde x_m + \alpha_h\,\mathrm{logit}\tfrac{m+0.5}{L}\Big),
+\end{equation}
+where $\tilde x_m$ is the RMS-normalized hidden state. The coordinate stays in $[0, L]$, so angles never leave the pretraining range, and content can bring related tokens close regardless of distance. At $w_h = 0$, $\alpha_h = 1$, $c_h(x_m) = m + 0.5$ for $m < L$, so training starts from the original model (${\sim}$525k parameters). DaRoPE has only been trained from scratch; we test retrofitting it onto a frozen model.
+
+\outdated{Future tense and the ``(RQ3)'' label: these runs are done.}
+
+% configs/rq3/*.yaml; Documentation/next_steps_plan.md step 1.
+\outdated{The equation is only the native-$L$ version. We ran a coordinate of length $4L$ (failed) and then a PI prior: coordinate bounded by $L$, prior over $4L$, so slow bands start at PI $\times 4$ (failed), and the same with tuned YaRN's fixed scaling on the fast bands plus a temperature, so it starts as tuned YaRN. The last one is the DaRoPE row in Table~\ref{tab:main}.}
+
+\todo{Say what differs from the paper: frozen pretrained backbone instead of training from scratch, and our variant with AdaRoPE's temperature.}

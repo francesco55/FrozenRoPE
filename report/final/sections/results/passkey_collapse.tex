@@ -1,0 +1,17 @@
+% !TEX root = ../../main.tex
+% Test passkey@16k: YaRN 77%; AdaRoPE 6.0 / 0.6 / 0.8% (seeds 0/1/2); LoRA Q/K 99/99/99%; LoRA 100%; full FT 100/100/98%; DaRoPE 94/89/92%.
+% Controls (seed 0): temperature only 58%, frequencies only 80%. Step-100 checkpoints, test RULER@16k per seed: 56.1 / 56.5 / 56.8; 4k mean 72.7 (final 74.9).
+% Every method keeps its final checkpoint in Table tab:main; early stopping is a separate finding, not a new selection rule.
+
+\subsection{AdaRoPE loses passkey while perplexity improves}
+\label{sec:results-passkey}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{fig_passkey_training.pdf}
+  \caption{Validation passkey accuracy at 16k during training (100 prompts per point). LoRA Q/K is the mean over three seeds.}
+  \label{fig:passkey-training}
+\end{figure}
+
+RULER and passkey disagree about AdaRoPE, so we report both. On passkey at 16k, YaRN finds 77\% of the keys and LoRA all of them, but AdaRoPE finds only 2\% and usually continues the filler text instead of answering (Table~\ref{tab:main}). This is not a general loss of retrieval: on RULER's single\_1, which also hides a number in repeated sentences, AdaRoPE is near the ceiling. The failure develops during training, on every seed, while perplexity keeps improving (Figure~\ref{fig:passkey-training}; Appendix, Table~\ref{tab:early-stop}). LoRA Q/K shows no such drop. We do not know the cause. Stopping early avoids it on two of three seeds (Appendix~\ref{sec:additional-results}).
+\todo{If the attention analysis is done: why AdaRoPE fails passkey at 16k, e.g.\ whether its heads still attend to the key (vs.\ YaRN and LoRA Q/K).}

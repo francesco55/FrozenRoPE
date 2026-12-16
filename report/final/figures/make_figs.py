@@ -1,4 +1,4 @@
-"""Figures for sections/results: fig_tradeoff.pdf, fig_depth_multikey1.pdf and fig_passkey_training.pdf.
+"""Figures for sections/results (fig_tradeoff.pdf, fig_depth_multikey1.pdf, fig_passkey_training.pdf).
 
 From the repo root: uv run --with matplotlib python report/final/figures/make_figs.py
 Leaves out the bf16 full fine-tuning runs (xp_fft_*, xpt3_fft_*), which are invalid (CLAUDE.md, step 9).
@@ -20,15 +20,16 @@ plt.rcParams.update({"font.size": 7.5, "font.family": "serif", "axes.edgecolor":
                      "axes.labelcolor": INK, "xtick.color": MUTED, "ytick.color": MUTED, "text.color": INK})
 
 # (name, trainable parameters, RULER@16k per seed, label offset in points, label alignment).
-# Test values from results/sweeps/<sweep>/test_ruler_*.json: seed 0 xp_base_*, xpt3_pos_only, xp_lora_*_yarn; seeds 1-2 d1214_*_s{1,2}.
+# Test values from results/sweeps/<sweep>/test_ruler_*.json: seed 0 xp_base_*, xpt3_pos_only, xp_lora_*_yarn,
+# d1214_fft_yarn, d1215_darope_temp_yarn; seeds 1-2 d1214_*_s{1,2}, d1215_darope_temp_yarn_s{1,2}.
 POINTS = [
-    ("Base", 0, [0.0], (7, 4), "left"),
+    ("Base model", 0, [0.0], (7, 4), "left"),
     ("YaRN", 0, [23.92], (7, -2), "left"),
     ("AdaRoPE", 16_896, [57.41, 57.11, 56.42], (0, 8), "center"),
-    (r"DaRoPE ($4L$)", 524_544, [0.0], (0, 7), "center"),
+    ("DaRoPE", 525_056, [42.94, 41.31, 41.75], (0, 8), "center"),
     ("LoRA Q/K", 1_048_576, [60.19, 59.54, 61.15], (-4, 8), "center"),
-    ("LoRA", 6_029_312, [63.17], (0, 7), "center"),
-    # TODO: full fine-tuning (1_484_916_736), PI-prior DaRoPE, LoRA seeds 1-2.
+    ("LoRA", 6_029_312, [63.18, 59.46, 65.18], (2, 11), "center"),
+    ("FFT", 1_484_916_736, [59.99, 61.08, 58.61], (0, 8), "center"),
 ]
 
 
@@ -42,8 +43,8 @@ def tradeoff() -> None:
         ax.plot(x, y, "o", color=BLUE, ms=5.5, mec="white", mew=0.8, zorder=3, clip_on=False)
         ax.annotate(name, (x, y), xytext=offset, textcoords="offset points", ha=align)
     ax.set_xscale("log")
-    ax.set_xlim(8e2, 2e7)
-    ax.set_xticks([zero, 1e4, 1e5, 1e6, 1e7], ["0", "10K", "100K", "1M", "10M"])
+    ax.set_xlim(8e2, 4e9)
+    ax.set_xticks([zero, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9], ["0", "10K", "100K", "1M", "10M", "100M", "1B"])
     ax.minorticks_off()
     ax.set_ylim(0, 75)
     ax.grid(axis="y", color=GRID, lw=0.6)
@@ -56,13 +57,18 @@ def tradeoff() -> None:
 
 # Depth files per model; several files = seeds, averaged (every seed sees the same prompts).
 MODELS = {
-    "Base": ["xp/ruler/test_ruler_depth_xp_base_none"],
+    "Base model": ["xp/ruler/test_ruler_depth_xp_base_none"],
     "YaRN": ["xp/ruler/test_ruler_depth_xp_base_yarn_tuned"],
     "AdaRoPE": ["xpt3/ruler/test_ruler_depth_xpt3_pos_only", "d1214/ruler/test_ruler_depth_d1214_pos_only_s1",
                 "d1214/ruler/test_ruler_depth_d1214_pos_only_s2"],
+    "DaRoPE": ["d1215/ruler/test_ruler_depth_d1215_darope_temp_yarn", "d1215/ruler/test_ruler_depth_d1215_darope_temp_yarn_s1",
+               "d1215/ruler/test_ruler_depth_d1215_darope_temp_yarn_s2"],
     "LoRA Q/K": ["xp/ruler/test_ruler_depth_xp_lora_qk_yarn", "d1214/ruler/test_ruler_depth_d1214_lora_qk_yarn_s1",
                  "d1214/ruler/test_ruler_depth_d1214_lora_qk_yarn_s2"],
-    "LoRA": ["xp/ruler/test_ruler_depth_xp_lora_all_yarn"],
+    "LoRA": ["xp/ruler/test_ruler_depth_xp_lora_all_yarn", "d1214/ruler/test_ruler_depth_d1214_lora_all_yarn_s1",
+             "d1214/ruler/test_ruler_depth_d1214_lora_all_yarn_s2"],
+    "FFT": ["d1214/ruler/test_ruler_depth_d1214_fft_yarn", "d1214/ruler/test_ruler_depth_d1214_fft_yarn_s1",
+                "d1214/ruler/test_ruler_depth_d1214_fft_yarn_s2"],
 }
 
 
@@ -72,7 +78,7 @@ def depth_acc(files: list[str], length: str) -> list[float]:
 
 
 def depth() -> None:
-    fig, axes = plt.subplots(2, 1, figsize=(3.03, 2.5), sharex=True, gridspec_kw={"hspace": 0.28})
+    fig, axes = plt.subplots(2, 1, figsize=(3.03, 3.2), sharex=True, gridspec_kw={"hspace": 0.28})
     for ax, length, title in zip(axes, ("4096", "16384"), ("4k", "16k")):
         grid = [depth_acc(files, length) for files in MODELS.values()]
         ax.imshow(grid, cmap=BLUES, vmin=0, vmax=100, aspect="auto")

@@ -1,0 +1,24 @@
+% !TEX root = ../main.tex
+% Source: test_{ppl,ruler,passkey}_*.json. Controls: d1215_temp_only, d1215_freq_only (seed 0, lr 3e-3, tuned-YaRN start; the other half frozen with
+% clip 0, checked in the saved parameters: unchanged). AdaRoPE: xpt3_pos_only, d1214_pos_only_s{1,2}. YaRN: xp_base_yarn_tuned.
+% Do not use rq1_yarn_tuned for YaRN passkey/PPL: it is an early run with 150 prompts and 50 sequences.
+
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}l r rrr r r@{}}
+\toprule
+& & \multicolumn{3}{c}{RULER (\%) $\uparrow$} & PPL & Pass. \\
+\cmidrule(lr){3-5}
+Trained & Params & 4k & 8k & 16k & 16k & 16k \\
+\midrule
+None (YaRN)  & 0 & 46.0 & 35.0 & 23.9 & 17.3 & 77 \\
+Temperature only   & 512 & 67.3 & 35.3 & 30.2 & 13.3 & 58 \\
+Frequencies only   & 16{,}384 & 61.6 & 48.5 & 49.5 & 13.1 & 80 \\
+Both (AdaRoPE)     & 16{,}896 & 74.9 & 66.3 & 57.0 & 12.4 & 2 \\
+\bottomrule
+\end{tabular}
+\caption{Training each half of AdaRoPE alone, under the main protocol. Pass.: passkey accuracy (\%). The untrained half keeps YaRN's values. One seed for the two halves, three for AdaRoPE.}
+\label{tab:freq-temp}
+\end{table}

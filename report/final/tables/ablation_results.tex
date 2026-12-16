@@ -11,7 +11,7 @@
 \cmidrule(lr){2-4}\cmidrule(lr){5-5}\cmidrule(lr){6-8}
 Method & 4k & 8k & 16k & 16k & 4k & 8k & 16k \\
 \midrule
-Original     & \textbf{16.4} & 124.6 & 430.3 & 0 & \textbf{72.8} & 0.0 & 0.0 \\
+Base model   & \textbf{16.4} & 124.6 & 430.3 & 0 & \textbf{72.8} & 0.0 & 0.0 \\
 PI ($\times 4$)   & 109.1 & 118.5 & 110.9 & 0 & 0.0 & 0.0 & 0.0 \\
 YaRN, default     & 27.1 & 40.1 & 41.7 & 1 & 8.3 & 6.6 & 1.2 \\
 YaRN, tuned       & 19.9 & 22.9 & 21.4 & 80 & 45.7 & 35.4 & 24.0 \\
@@ -28,17 +28,12 @@ YaRN, tuned       & 19.9 & 22.9 & 21.4 & 80 & 45.7 & 35.4 & 24.0 \\
 \quad Shared      & 17.3 & 17.8 & 15.4 & 80 & 61.4 & 49.0 & 36.2 \\
 \quad Per layer   & 17.2 & 17.6 & 15.3 & 4 & 58.6 & 50.1 & 35.6 \\
 \quad Per head    & 17.0 & \textbf{17.4} & \textbf{15.1} & 0 & 69.8 & \textbf{62.9} & \textbf{53.1} \\
-\multicolumn{8}{l}{\textit{PoSE (4k text) + freq.\ + temp., from YaRN}} \\
-\quad Shared      & 17.1 & 17.7 & 17.6 & 0 & 72.1 & 56.7 & 0.1 \\
-\quad Per layer   & 17.3 & 17.8 & 18.6 & 0 & 65.8 & 47.5 & 0.0 \\
-\quad Per head    & 17.1 & 17.6 & 16.5 & 0 & 59.1 & 43.1 & 1.1 \\
 \bottomrule
 \end{tabular}
-\caption{Ablation over granularity, temperature, starting point and training text, under the preliminary protocol (Appendix~\ref{sec:ablations}); not comparable to Table~\ref{tab:main}. Trainable parameters: 0 for the baselines; frequency scales
+\caption{Ablation over granularity, temperature and starting point, under the preliminary protocol (Appendix~\ref{sec:ablations}); not comparable to Table~\ref{tab:main}. Trainable parameters: 0 for the baselines; frequency scales
 64 (shared), 1,024 (per layer) or 16,384 (per head), plus 512 for the temperature.
 PPL: PG-19 perplexity. PK: passkey accuracy (\%) at 16k with the standard prompt, 250 prompts.
 RULER: average over the 8 tasks (\%), 500 samples each.
-PoSE from $a{=}0$ behaves the same as PoSE from YaRN.
 Bold: best.}
 \label{tab:ablation}
 \end{table}

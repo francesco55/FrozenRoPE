@@ -9,22 +9,14 @@
 \begin{figure}[t]
   \centering
   \includegraphics[width=\columnwidth]{fig_tradeoff.pdf}
-  \caption{RULER accuracy at 16k against the number of trained parameters. AdaRoPE and LoRA Q/K are means over three seeds, whose range is about the size of the marker.}
+  \caption{RULER accuracy at 16k against the number of trained parameters. Trained methods are means over three seeds; vertical lines show the range.}
   \label{fig:tradeoff}
 \end{figure}
 
-\paragraph{A few positional parameters go a long way.}
-How much accuracy at 16k does each additional trained parameter buy? Most of the gain comes first (Figure~\ref{fig:tradeoff}). Training AdaRoPE's 16.9K parameters more than doubles the accuracy of tuned YaRN, which trains nothing. Moving on to LoRA takes over 350 times as many parameters and adds far less. Measured from YaRN, AdaRoPE reaches about 84\% of LoRA's gain with 0.3\% of its parameters. Much of what context extension needs can therefore be learned without changing a single pretrained weight.
+How much accuracy at 16k does each additional trained parameter buy? Most of the gain comes first (Figure~\ref{fig:tradeoff}). With 16.9K parameters, AdaRoPE more than doubles the accuracy of tuned YaRN, which trains nothing. LoRA trains over 350 times as many parameters and adds far less. Measured from YaRN, AdaRoPE reaches about 85\% of LoRA's gain with 0.3\% of its parameters. It also stays at the base model's level at 4k, so it meets both of our criteria for success, although it fails the simpler passkey test (\S\ref{sec:results-passkey}). Most of the retrieval gain from context extension can therefore be learned without changing a single pretrained weight.
 
-The rest of the gap is small but real: LoRA on the query and key projections beats AdaRoPE on every seed. The saving is also in trained and stored parameters, not in training time, because gradients still pass through the whole model.
+The rest of the gap is small but real: even LoRA on the query and key projections alone beats AdaRoPE on every seed.
 
-\todo{Full fine-tuning (rerun \texttt{d1214\_fft\_yarn}, training): add it to Figure~\ref{fig:tradeoff} and Table~\ref{tab:main}, then say whether training all weights beats LoRA. Until then, make no claim about full fine-tuning here or in the title.}
-
-% Test values: d1214_darope_{4L,temp_4L,init}. Details: appendix/darope.tex.
-\paragraph{More positional parameters do not help by themselves.}
-DaRoPE, which lets content shift a token's position, has about 30 times as many parameters as AdaRoPE. Yet when we add it to the frozen model with a coordinate that spans all 16k positions, it scores zero at 8k and 16k and loses most of the model's ability at 4k. What the parameters control matters more than how many there are. Appendix~\ref{sec:darope-results} explains the likely cause.
-
-\todo{PI-prior DaRoPE, with and without temperature, and its untrained baseline (\texttt{d1215\_darope\_pi}, \texttt{\_temp\_pi}, \texttt{\_pi\_init}, training). If it works, it is the point between AdaRoPE and LoRA Q/K, and the heading and paragraph above must change.}
-
-\paragraph{Both halves of AdaRoPE matter.}
-In a preliminary ablation, frequencies learned without a temperature fail at 16k. With both, and starting from YaRN, separate values per head work better than values shared across a layer or the model (Appendix~\ref{sec:ablations}).
+% Full FT really trained: on all 3 seeds 100% of attention/MLP/output-head weights moved (73-75% of attention/MLP after bf16 rounding, as evaluated).
+% RULER@16k per seed: LoRA 63.2/59.5/65.2, LoRA Q/K 60.2/59.5/61.2, full FT 60.0/61.1/58.6.
+Among the methods that train weights, more parameters do not clearly help. Full fine-tuning trains all 1.48B weights and scores about the same as LoRA Q/K. LoRA has the highest mean, but its lead over both is within its own spread across seeds. We also tried only two learning rates for AdaRoPE and LoRA, and both selected the higher one, so their best scores may be somewhat higher.

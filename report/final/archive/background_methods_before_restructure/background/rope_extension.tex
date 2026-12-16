@@ -1,0 +1,17 @@
+% !TEX root = ../../main.tex
+% The RoPE paragraph is the technical part of the old introduction/why_hard.tex, unchanged except for its first sentence.
+% Methods relies on its notation (bands, theta_j, slow bands).
+
+\subsection{Extending RoPE}
+\label{sec:rope-extension}
+
+\paragraph{RoPE.}
+RoPE \citep{su2021roformer} divides each head's query and key vectors into $d/2$ two-dimensional \emph{bands} and rotates band $j$ of the token at position $m$ by angle $m\theta_j$, where $\theta_j = b^{-2j/d}$. Only the difference in angle survives the dot product, so the attention logit depends on relative distance alone:
+\begin{equation}
+s_{mn} = \textstyle\sum_{j} \mathrm{Re}\big[\,q_{m,j}\,\overline{k_{n,j}}\,e^{\,i(m-n)\theta_j}\big].
+\end{equation}
+Fast bands cycle many times within $L$ and encode local order. \emph{Slow bands}, whose wavelength $2\pi/\theta_j$ exceeds $L$, never complete a rotation in training; beyond $L$ they take angles the model has never seen.
+
+\todo{Plain-language primer for the rest: PI, YaRN, attention temperature. One figure if space allows.}
+
+\feedback{The midway assumed methods not covered in the course. Define LoRA, RULER and NIAH at first use.}

@@ -1,0 +1,8 @@
+% !TEX root = ../../main.tex
+
+\subsection{Shared setup}
+\label{sec:setup}
+
+\input{tables/methods}
+
+We extend OLMo-2-0425-1B \citep{olmo2024olmo2} from $L = 4{,}096$ to $L' = 16{,}384$ tokens. It has 16 layers of 16 heads, with 64 bands per head. Our baselines are the unmodified model (the \emph{base model}) and tuned YaRN, whose settings we choose by grid search on validation data ($s = 4$, $f = 1.2$; Appendix~\ref{sec:implementation}). Every trained method starts from tuned YaRN and sees the same data, so differences in the results come from what is trained. Table~\ref{tab:methods} lists the methods.

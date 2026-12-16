@@ -1,6 +1,13 @@
 # Accuracy by needle depth (RULER + passkey)
 
-> **Full-FT caveat (2026-12-14):** the full-FT runs here (`xp_fft_*`, `xpt3_fft_*`) trained bf16 weights without fp32 master weights and are **invalid** (most weights never moved; CLAUDE.md step 9). Ignore the full-FT conclusions below until the `d1214_fft_yarn` rerun replaces them.
+> **Single seed (2026-12-16):** every number and figure in this file is from one training seed (seed 0). For the report, use the
+> averages over three seeds of training instead:
+> - multikey_1 by depth: `report/final/figures/fig_depth_multikey1.pdf` (script: `report/final/figures/make_figs.py`)
+> - passkey by depth: `report/final/tables/passkey_depth.tex`
+> - copied needles per seed (multikey_2 @16k): comments in `report/final/sections/results/failure_modes.tex`
+> - raw files per seed, with the valid full FT and DaRoPE runs: `outputs/depth_analysis/{d1214,d1215}/ruler/` (seed 0 of the other arms: `xp/`, `xpt3/`)
+
+> **Full-FT caveat (2026-12-14):** the full-FT runs here (`xp_fft_*`, `xpt3_fft_*`) trained bf16 weights without fp32 master weights and are **invalid** (most weights never moved; CLAUDE.md step 9). Ignore the full-FT conclusions below; the valid rerun is `d1214_fft_yarn` (see the note above).
 
 Test-split results for all arms, from `outputs/depth_analysis/{xp,xpt3}/` (`test_ruler_depth_*.json`, `post_*.json`,
 `passkey_depth_*.json`). Figures from `outputs/depth_analysis/csv/make_figs.py`, tables from `make_md.py`, both reading the CSVs written by

@@ -1,12 +1,11 @@
 % !TEX root = ../main.tex
-% FEEDBACK: research questions and methods were mismatched; each RQ should map to a subsection here.
-% FEEDBACK: move non-essential technical detail to sections/appendix/implementation.tex.
+% Rule: this section covers exactly what we train, in the row order of Table tab:main.
+% Implementation details and the YaRN grid are in sections/appendix/implementation.tex.
 
 \section{Methods}
 \label{sec:method}
 
-\input{sections/methods/model}
-\input{sections/methods/frequencies_temperature}
+\input{sections/methods/setup}
+\input{sections/methods/adarope}
 \input{sections/methods/darope}
-\input{sections/methods/backbone}
-%\input{sections/methods/pose}
+\input{sections/methods/weights}

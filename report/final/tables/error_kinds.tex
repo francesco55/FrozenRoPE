@@ -1,0 +1,25 @@
+% !TEX root = ../main.tex
+% Source: outputs/depth_analysis/*/ruler/test_ruler_depth_*.json, by_length.16384.tasks.niah_multikey_2.errors; same runs as figures/make_figs.py MODELS.
+% Counts out of 1500 (YaRN 500): AdaRoPE 7/419/384/690, DaRoPE 25/649/376/450, LoRA Q/K 201/674/237/388, LoRA 341/543/227/389, full FT 143/472/370/515;
+% YaRN 2/169/50/279. "Wrong needle" = kind distractor, "Other number" = hallucinated, "No number" = no_value.
+
+\begin{table}[!htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}l rrrr r@{}}
+\toprule
+& & Wrong & Other & No & From first \\
+Model & Correct & needle & number & number & tenth \\
+\midrule
+YaRN & 0.4 & 33.8 & 10.0 & 55.8 & 21 \\
+AdaRoPE & 0.5 & 27.9 & 25.6 & 46.0 & 81--99 \\
+DaRoPE & 1.7 & 43.3 & 25.1 & 30.0 & 41--53 \\
+LoRA Q/K & 13.4 & 44.9 & 15.8 & 25.9 & 40--47 \\
+LoRA & 22.7 & 36.2 & 15.1 & 25.9 & 20--45 \\
+FFT & 9.5 & 31.5 & 24.7 & 34.3 & 24--45 \\
+\bottomrule
+\end{tabular}
+\caption{Answers on multikey\_2 at 16k (\% of prompts, all seeds). Other number: a number that is not in the context. Last column: share of the \emph{wrong needles} that come from the first tenth of the context (range over seeds; chance is 10).}
+\label{tab:error-kinds}
+\end{table}

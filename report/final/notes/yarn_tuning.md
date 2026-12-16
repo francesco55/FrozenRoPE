@@ -1,6 +1,6 @@
 # How YaRN was tuned
 
-Source for `sections/experiments/baselines.tex` and the YaRN grid item in
+Source for `sections/methods/setup.tex` and the YaRN grid item in
 `sections/appendix/implementation.tex`. Written 2026-12-15.
 
 **In short:** one training-free grid search on the frozen base model, scored on validation data.

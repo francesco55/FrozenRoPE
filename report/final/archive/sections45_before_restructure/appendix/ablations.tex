@@ -1,0 +1,67 @@
+% !TEX root = ../../main.tex
+% RQ1. Values: midway runs. Do not compare them with Table tab:main.
+
+\section{Ablations}
+\label{sec:ablations}
+
+These runs compare versions of the learned positional parameters: how many are shared, whether a temperature is learned, and where training starts. The frequency scales $a$ (Eq.~\ref{eq:freq}) are either \emph{shared} by the whole model, as in LeRoPE (64 parameters), learned \emph{per layer} (1{,}024), or learned \emph{per head}, as in AdaRoPE (16{,}384). All runs follow a preliminary protocol: 500 steps over 100 chunks, learning rates selected by validation perplexity, one seed, and a YaRN start with default rather than tuned settings. Table~\ref{tab:ablation} should therefore be read on its own, not against Table~\ref{tab:main}.
+
+\input{tables/ablation_results}
+
+\paragraph{Learned frequencies need a learned temperature.}
+From $a = 0$, frequencies alone beat tuned YaRN on 16k perplexity only per layer and per head; they are worse at 4k and fail at retrieval at 16k (Figure~\ref{fig:ruler-length}). Adding a learned temperature, with everything else unchanged, restores 16k retrieval for the shared and per-layer models (Figure~\ref{fig:ablation}).
+
+Without a temperature, the key is not simply too far away: at 16k these models fail even when it sits just before the question, while at 8k they succeed at every depth (Table~\ref{tab:passkey-ablation}). Instead of answering, they continue the filler text. One untested explanation is that some slow bands learned to rotate faster than in pretraining (Figure~\ref{fig:learned-a}), so distant tokens can look close.
+
+\paragraph{Per-head parameters need a good start.}
+Starting from YaRN's frequencies and temperature, per-head parameters are clearly the best on RULER at 16k. Starting from $a = 0$, they are the worst of the models with a temperature. The per-head model has the most parameters to learn in 500 steps, and the runs from $a = 0$ were still improving when training stopped, so part of this gap is likely undertraining. The YaRN start sets both the frequencies and the temperature, so we cannot say which of the two helps more.
+
+% Documentation/training_dynamics.md, "Tuned-init reruns": RULER@16k 43.1 (default YaRN start, higher lr) -> 57.4.
+Under the main protocol, we start from tuned YaRN and use a lower learning rate. Together these two changes raise RULER at 16k from 43.1 to 57.4 on the same seed, but they were made at once, so the gain cannot be split between them.
+
+\paragraph{Frequencies and temperature separately.}
+Under the main protocol, we also train each half of AdaRoPE alone from tuned YaRN (Table~\ref{tab:freq-temp}). The frequencies give most of the gain at 16k; the temperature helps mainly at 4k.
+
+\input{tables/freq_temp_controls}
+
+\outdated{``Learned frequencies need a learned temperature'' holds only from $a = 0$, without any sharpening. With YaRN's fixed attention factor, frequencies alone reach 49.5 at 16k: they need \emph{some} sharpening, not a learned one.}
+
+\paragraph{The learned temperature is mostly a constant sharpening.}
+From both starts, $\tau_h$ converges to similar values that sharpen attention by about the same factor at every length, while $\gamma_h$ stays near zero for most heads, so attention grows only slightly sharper from 4k to 16k (Table~\ref{tab:temp}). The temperature thus acts more like YaRN's fixed attention factor than like length-dependent scaling.
+
+\input{tables/temperature}
+
+% Use d1214_pos_only_s1/s2 as well as xpt3_pos_only.
+\todo{Recompute Table~\ref{tab:temp} for the main AdaRoPE runs: there the temperature drifts flatter than its start (mean $\tau$ from 0.69 to about 0.86) while $\gamma$ stays near zero.}
+
+\todo{Not run, so list under Limitations: a constant temperature ($\gamma = 0$).}
+
+\input{tables/passkey_ablation}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\columnwidth]{fig_ruler_length.pdf}
+  \caption{RULER score vs.\ input length for a representative model of each family. Frequencies only (blue) falls to near zero at 16k; the models with a learned temperature shown here stay above tuned YaRN (dashed).}
+  \label{fig:ruler-length}
+\end{figure}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\columnwidth]{fig_ablation_16k.pdf}
+  \caption{RULER at 16k per granularity. Blue vs.\ orange differ only in the
+  learned temperature; green starts both at YaRN. Dashed: tuned YaRN.}
+  \label{fig:ablation}
+\end{figure}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\columnwidth]{fig_learned_a.pdf}
+  \caption{Learned log frequency scales $a$ of the per-layer, frequencies-only
+  model ($a<0$: slower rotation, $a=0$: unchanged). Line: mean over bands;
+  shaded: middle 50\% of slow bands. Dashed: the single value YaRN and PI use
+  for slow bands.}
+  \label{fig:learned-a}
+\end{figure}
+
+% fig_ppl_vs_ruler.pdf (perplexity vs. RULER, preliminary runs) was dropped: Table tab:main now makes that point.
+\todo{Rename the methods inside these three figures to match the main text (per head + temperature = AdaRoPE). Figure~\ref{fig:ruler-length} repeats Table~\ref{tab:ablation}; drop it if space is tight.}

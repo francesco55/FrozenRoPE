@@ -1,13 +1,8 @@
 % !TEX root = ../../main.tex
-% FEEDBACK: everything from here up to Results is dense and hard to parse; use more intuitive language.
 
 \paragraph{Task.}
-We treat context extension as a parameter-efficient learning problem. Given a pretrained model with frozen \emph{backbone weights} $W$ (all of its original parameters) and native length $L$, we seek a small set of \emph{positional parameters} $\phi$, $|\phi| \ll |W|$, that change only how positions are encoded and let the model operate at $L' = 4L$:
+\emph{Context extension} adapts a model with pretraining length $L$ to a longer length $L'$, without losing performance up to $L$. We study $L = 4$k and $L' = 16$k. Starting from pretrained weights $W$, we train a set of parameters $\phi$, which may be new or part of $W$, to predict the next token on long text:
 \begin{equation}
-\min_{\phi}\; \mathbb{E}_{x\sim\mathcal{D}_{L'}}\big[-\log p_{W,\phi}(x)\big],
+\min_{\phi}\; \mathbb{E}_{x\sim\mathcal{D}_{L'}}\big[-\log p_{W,\phi}(x)\big].
 \end{equation}
-while preserving its behavior up to $L$. We learn a scale for each RoPE frequency and a per-head temperature (\S\ref{sec:method}), starting from exactly the original model. Beyond the practical goal, this asks a scientific question: \emph{how much of context extension is positional?} If training $\phi$ alone closes most of the gap to fine-tuning $W$, the length limit lies in how positions are encoded, not in the backbone weights.
-
-\outdated{$\phi$ covers only positional parameters. Define it as \emph{any} trained subset, so that AdaRoPE, LoRA and full fine-tuning are points on one axis, $|\phi|$.}
-
-\feedback{Hard to parse from here to Results. State the question in one plain sentence before the formula.}
+Full fine-tuning (FFT) sets $\phi = W$, which is 1.48 billion parameters for OLMo-2-1B. A smaller $\phi$ is cheaper to store and share, and if it is kept separate from $W$, the base model stays intact. It does not make training much faster, because gradients still pass through the whole model. We therefore focus on the number of trained parameters and ask: \textbf{what is the smallest set of parameters we can train to extend a model's context?}

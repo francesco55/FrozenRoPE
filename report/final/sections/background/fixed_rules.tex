@@ -1,0 +1,6 @@
+% !TEX root = ../../main.tex
+
+\subsection{Fixed rules: PI and YaRN}
+\label{sec:fixed-rules}
+
+Position Interpolation (PI; \citealp{chen2023pi}) divides every position by $s = L'/L$. All angles stay in the trained range, but neighboring tokens become harder to tell apart. YaRN \citep{peng2024yarn} avoids this by treating bands differently: it divides the frequencies of slow bands by $s$, keeps those of fast bands, and blends the two in between. Against dilution, it also multiplies all attention logits by a constant $f^2 > 1$, where $f$ is called the attention factor. The PI authors fine-tune the model briefly after the change; we test both methods without any training. Both apply the same rule to every head, although heads differ in how far back they attend \citep{wang2026adarope}.

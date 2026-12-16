@@ -1,0 +1,28 @@
+% !TEX root = ../../main.tex
+% Source: Documentation/depth_analysis.md (seed 0) and outputs/depth_analysis/{xp,xpt3,d1214,d1215}/ruler (all seeds).
+% Exploratory: we had no hypothesis about depth beforehand, so do not write it as one.
+% Two separate findings on two tasks: wrong needles (multikey_2) and needle position (multikey_1). Do not merge them into one
+% "position bias": AdaRoPE returns early needles on multikey_2 but misses early needles on multikey_1.
+
+\subsection{Telling similar keys apart still needs weight training}
+\label{sec:results-keys}
+
+\input{tables/per_task_16k}
+
+\paragraph{Which tasks.}
+Where does AdaRoPE fall short of LoRA? Not in finding a needle: with a single needle, both are close to the ceiling (Table~\ref{tab:per-task}). The gap opens when the context also holds needles with other keys. The three multikey tasks account for about 70\% of it, and multikey\_2 alone for about half. There AdaRoPE stays near zero, like YaRN, while LoRA answers 23\% of the prompts on average (8--36\% across seeds). DaRoPE's content-dependent positions do not help either. No method solves multikey\_3, so LoRA reduces this problem rather than removing it.
+
+% multikey_2 @16k, all prompts and seeds: tables/error_kinds.tex. Wrong needles from the first tenth, per seed: AdaRoPE 99/97/81%
+% (of 187/179/53 wrong needles), LoRA Q/K 44/47/40%, LoRA 28/45/20%, full FT 45/24/34%, DaRoPE 41/53/49%; chance 10%. YaRN: last tenth 60% (of 169).
+% Do NOT use the pooled "AdaRoPE 55% from the first tenth" (multikey_1 and _2 together).
+\paragraph{Which wrong answers.}
+On multikey\_2, AdaRoPE gives a number that is not in the context, or no number at all, in about 70\% of the prompts (Appendix, Table~\ref{tab:error-kinds}). In the other 28\%, it returns the value of a wrong needle, and these answers show a clear pattern: depending on the seed, 81--99\% of them come from the first tenth of the context, where chance is 10\%. When AdaRoPE does pick a needle, it thus seems to pick by position rather than by key. YaRN prefers the other end, with 60\% of its wrong needles from the last tenth, and LoRA has a weaker preference for the start (20--45\%). The pattern is specific to this task: on multikey\_1, AdaRoPE's wrong needles do not favor the first tenth (Appendix~\ref{sec:additional-results}).
+
+% Method and scope: Documentation/next_steps_plan.md, step 2.
+One possible explanation is that the pretrained query and key projections cannot separate this many similar keys. At 4k, with about a quarter as many distractors, the base model still answers 54\% of the prompts. At 16k, the projections themselves may have to change, which positional parameters cannot do.
+\todo{If the attention analysis is done: attention on the correct needle vs.\ the distractors (YaRN, AdaRoPE, LoRA Q/K) on multikey\_2.}
+
+% multikey_1 @16k, pooled seeds, depth 0-30 / 30-60 / 60-90 / 90-100%: YaRN 55/16/12/53, AdaRoPE 52/59/71/90, LoRA Q/K 76/68/67/95,
+% LoRA 76/65/73/93, full FT 71/70/72/91.
+\paragraph{Which positions.}
+A separate question is where the correct needle is missed. On multikey\_1 at 16k, YaRN is \emph{lost in the middle} \citep{liu2024lost}: it finds about half of the needles near either end of the context but few in between. AdaRoPE removes this dip, but still misses more needles the farther they are from the question. Its gap to LoRA is therefore largest in the first third of the context and nearly gone just before the question (Appendix, Figure~\ref{fig:depth}).

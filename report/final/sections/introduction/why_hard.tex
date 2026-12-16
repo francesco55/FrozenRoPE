@@ -1,9 +1,5 @@
 % !TEX root = ../../main.tex
+% The RoPE equation moved to background/rope_extension.tex. Half: bands 32-63 of 64 have a wavelength above 4,096.
 
 \paragraph{Why it is hard.}
-RoPE divides each head's query and key vectors into $d/2$ two-dimensional \emph{bands} and rotates band $j$ of the token at position $m$ by angle $m\theta_j$, where $\theta_j = b^{-2j/d}$. Only the difference in angle survives the dot product, so the attention logit depends on relative distance alone:
-\begin{equation}
-s_{mn} = \textstyle\sum_{j} \mathrm{Re}\big[\,q_{m,j}\,\overline{k_{n,j}}\,e^{\,i(m-n)\theta_j}\big].
-\end{equation} Fast bands cycle many times within $L$ and encode local order. \emph{Slow bands}, whose wavelength $2\pi/\theta_j$ exceeds $L$, never complete a rotation in training; beyond $L$ they take angles the model has never seen. A second problem remains even when the angles are fixed: with four times as many keys, each softmax spreads its mass more thinly, so attention becomes flatter than the model was trained on.
-
-\feedback{Too dense. Keep the poster's two ideas in plain words (unseen angles, diluted attention), ideally with a small figure; move the equation to Background or the appendix.}
+Longer inputs cause two problems. The first is \emph{unseen angles}. RoPE rotates parts of each query and key by an angle that grows with the token's position. In OLMo-2, half of these parts rotate so slowly that they never complete a turn within 4k tokens, so longer inputs push them to angles the model has never seen. The second is \emph{diluted attention}. With four times as many tokens competing for attention, the relevant ones receive a smaller share.

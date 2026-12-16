@@ -1,10 +1,11 @@
 % !TEX root = ../main.tex
-% Source: test_{ppl,ruler}_*.json of d1214_darope_init, d1214_darope_4L, d1214_darope_temp_4L (selected lr 3e-4).
+% Source: test_{ppl,ruler}_*.json of d1214_darope_init, d1214_darope_{4L,temp_4L} (lr 3e-4), d1215_darope_pi (lr 1e-4; RULER test dropped,
+% val 0.0 at 16k), d1215_darope_temp_pi (lr 3e-4), d1215_darope_temp_yarn and _s{1,2} (lr 3e-5).
 
 \begin{table}[!htbp]
 \centering
 \footnotesize
-\setlength{\tabcolsep}{3pt}
+\setlength{\tabcolsep}{2.5pt}
 \begin{tabular}{@{}l rrr rrr@{}}
 \toprule
 & \multicolumn{3}{c}{RULER (\%) $\uparrow$} & \multicolumn{3}{c}{Perplexity $\downarrow$} \\
@@ -12,11 +13,14 @@
 Model & 4k & 8k & 16k & 4k & 8k & 16k \\
 \midrule
 Base model                  & 72.8 & 0.0 & 0.0 & 13.4 & 109.3 & 425.2 \\
-DaRoPE ($L$), untrained     & 72.7 & 0.0 & 0.0 & 13.4 & 58.9 & 188.6 \\
-DaRoPE ($4L$)               & 0.3 & 0.0 & 0.0 & 28.5 & 35.2 & 61.5 \\
-DaRoPE ($4L$) + temp.       & 1.4 & 0.0 & 0.0 & 33.4 & 40.2 & 64.7 \\
+$L$, untrained     & 72.7 & 0.0 & 0.0 & 13.4 & 58.9 & 188.6 \\
+$4L$               & 0.3 & 0.0 & 0.0 & 28.5 & 35.2 & 61.5 \\
+$4L$ + temp.       & 1.4 & 0.0 & 0.0 & 33.4 & 40.2 & 64.7 \\
+PI prior           & -- & -- & -- & 19.2 & 20.7 & 21.3 \\
+PI prior + temp.   & 19.0 & 11.8 & 0.2 & 18.3 & 19.3 & 18.7 \\
+From YaRN + temp.       & 63.6 & 55.5 & 42.0 & 14.5 & 14.1 & 13.1 \\
 \bottomrule
 \end{tabular}
-\caption{DaRoPE test results, one seed. $L$ or $4L$ is the length of the learned coordinate; with $L$, all slow-band positions beyond 4k coincide before training.}
+\caption{DaRoPE test results, one seed except the last row (mean of three; Table~\ref{tab:main}). --: not run. $L$ or $4L$ is the length of the learned coordinate; with $L$, all slow-band positions beyond 4k coincide before training. PI prior: bounded by $L$, prior over $4L$. YaRN: the same, with tuned YaRN's fixed scaling on the fast bands, so it starts as tuned YaRN.}
 \label{tab:darope}
 \end{table}

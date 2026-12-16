@@ -1,13 +1,8 @@
 % !TEX root = ../main.tex
-% Under 250 words.
+% Rewritten 2026-12-16 (old version: archive/abstract_before_rewrite.tex). Under 250 words.
+% Numbers: Table tab:main, RULER at 16k: YaRN 23.9, AdaRoPE 57.0, LoRA 62.6. 85% = (57.0 - 23.9) / (62.6 - 23.9); 0.3% = 16.9K / 6.03M.
+% 4k: base 72.8, AdaRoPE 74.9.
 
 \begin{abstract}
-Language models that use rotary position embeddings (RoPE) fail beyond their pretraining length. Extending them usually means fine-tuning all weights or applying a fixed rule such as YaRN. We ask how much of context extension is positional: can a \emph{frozen} model be extended by learning only how it encodes position? We extend OLMo-2-1B from 4k to 16k tokens by training per-band frequency scales, at model, layer or head granularity, together with a per-head attention temperature. This is at most ${\sim}$17k parameters, about 0.001\% of the model. Against grid-tuned YaRN, our best configuration (per head, started from YaRN) lowers 16k perplexity on PG-19 from 21.4 to 15.1 and more than doubles RULER needle-in-a-haystack accuracy at 16k ($24.0 \rightarrow 53.1$), while staying within one point of the original model's 4k perplexity.
+Most language models break down when an input exceeds their pretraining length. Fine-tuning on longer text helps, but it usually updates millions or even billions of parameters. We ask how many and which parameters actually need to be trained to extend a model's context. We extend OLMo-2-1B from 4k to 16k tokens and compare methods that train from 17 thousand to 1.48 billion parameters on the same data. The smallest, AdaRoPE, freezes all pretrained weights and learns only how each attention head encodes position and how sharply it attends. On the RULER retrieval benchmark at 16k tokens, it reaches 57\% accuracy, against 24\% for YaRN and 63\% for LoRA. AdaRoPE thus achieves about 85\% of LoRA's gain over YaRN with 0.3\% of its trained parameters, and it preserves the base model's accuracy at 4k.
 \end{abstract}
-
-% Poster numbers: Documentation/poster_briefing.md section 4.
-\outdated{Title and framing. The poster is ``Parameter Efficient Context Extension'' and asks: what is the most parameter-efficient way to extend a model's context? Pick one framing for title, abstract and introduction.}
-
-\outdated{All numbers. AdaRoPE (per head, from \emph{tuned} YaRN) now reaches RULER@16k 57.4 vs.\ 23.9 for YaRN, PPL@16k 12.4 vs.\ 17.3, and RULER@4k 75.1 vs.\ 72.8 for the base model.}
-
-\todo{Add the comparison with LoRA and full fine-tuning on the same data, and one takeaway on how the methods fail.}

@@ -1,0 +1,13 @@
+% !TEX root = ../../main.tex
+% FEEDBACK: everything from here up to Results is dense and hard to parse; use more intuitive language.
+
+\paragraph{Task.}
+We treat context extension as a parameter-efficient learning problem. Given a pretrained model with frozen \emph{backbone weights} $W$ (all of its original parameters) and native length $L$, we seek a small set of \emph{positional parameters} $\phi$, $|\phi| \ll |W|$, that change only how positions are encoded and let the model operate at $L' = 4L$:
+\begin{equation}
+\min_{\phi}\; \mathbb{E}_{x\sim\mathcal{D}_{L'}}\big[-\log p_{W,\phi}(x)\big],
+\end{equation}
+while preserving its behavior up to $L$. We learn a scale for each RoPE frequency and a per-head temperature (\S\ref{sec:method}), starting from exactly the original model. Beyond the practical goal, this asks a scientific question: \emph{how much of context extension is positional?} If training $\phi$ alone closes most of the gap to fine-tuning $W$, the length limit lies in how positions are encoded, not in the backbone weights.
+
+\outdated{$\phi$ covers only positional parameters. Define it as \emph{any} trained subset, so that AdaRoPE, LoRA and full fine-tuning are points on one axis, $|\phi|$.}
+
+\feedback{Hard to parse from here to Results. State the question in one plain sentence before the formula.}

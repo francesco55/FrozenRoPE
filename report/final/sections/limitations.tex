@@ -3,9 +3,6 @@
 
 \section*{Limitations}
 
-\todo{Optional but appreciated, and not counted. One 1B model; few seeds; synthetic retrieval only; trained on books only; start and learning rate changed together; depth cells of about 50 prompts; no saving in training time; AdaRoPE fails passkey at 16k.}
-
-% posext/rq4.py: adapters are injected without an fp32 upcast; saved lora.safetensors are bf16.
-\todo{LoRA adapters were trained in bf16, unlike the fp32 positional parameters and the fixed full fine-tuning. Mention it or rerun.}
+\todo{Optional but appreciated, and not counted. One 1B model; few seeds; synthetic retrieval only; trained on books only; start and learning rate changed together; depth cells of about 50 prompts; no saving in training time; AdaRoPE fails passkey at 16k; one seed for the frequency-only and temperature-only controls and for the failed DaRoPE versions; uneven learning-rate grids; a constant temperature ($\gamma = 0$) was not tested.}
 
 \todo{our tests are retrieval but we do not simulate tasks in long context, could be good future work}

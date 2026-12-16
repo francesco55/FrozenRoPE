@@ -1,7 +1,9 @@
 % !TEX root = ../main.tex
-% Source: test_shortctx_*.json (acc_norm) of rq1_none, rq1_yarn_tuned, d1214_lora_qk_yarn_s1 (seed 1).
+% Source: test_shortctx_*.json (acc_norm) of rq1_none, rq1_yarn_tuned; means of two seeds: d1214_{pos_only,lora_qk_yarn,lora_all_yarn}_s{1,2},
+% d1214_fft_yarn and _s1, d1215_darope_temp_yarn and _s1.
+% ARC-Easy per seed: AdaRoPE 72.6/72.8, DaRoPE 72.0/71.8, LoRA Q/K 70.0/70.0, LoRA 69.7/71.8, full FT 70.5/70.7.
 
-\begin{table}[t]
+\begin{table}[!htbp]
 \centering
 \small
 \setlength{\tabcolsep}{4pt}
@@ -11,11 +13,13 @@ Method & MMLU & HellaSwag & ARC-E & PIQA \\
 \midrule
 Base model  & 40.1 & 68.4 & 73.6 & 76.0 \\
 YaRN, tuned & 39.2 & 69.1 & 71.6 & 75.7 \\
-AdaRoPE     & \multicolumn{4}{c}{\todo{rerun}} \\
-LoRA Q/K    & 39.6 & 68.7 & 70.0 & 75.7 \\
-LoRA        & \multicolumn{4}{c}{\todo{queued}} \\
+AdaRoPE     & 39.9 & 68.8 & 72.7 & 75.9 \\
+DaRoPE      & 39.5 & 69.1 & 71.9 & 75.7 \\
+LoRA Q/K    & 39.5 & 68.9 & 70.0 & 75.4 \\
+LoRA        & 39.8 & 68.5 & 70.8 & 75.3 \\
+FFT         & 39.5 & 68.3 & 70.6 & 75.5 \\
 \bottomrule
 \end{tabular}
-\caption{Short-context accuracy (\%), one seed per method. Standard errors are about 0.4 (MMLU), 0.5 (HellaSwag), 0.9 (ARC-Easy) and 1.0 (PIQA).}
+\caption{Short-context accuracy (\%), trained methods averaged over two seeds. Standard errors per run are about 0.4 (MMLU), 0.5 (HellaSwag), 0.9 (ARC-Easy) and 1.0 (PIQA).}
 \label{tab:short}
 \end{table}

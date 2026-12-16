@@ -1,21 +1,21 @@
 % !TEX root = ../../main.tex
-% Missing: short-context retention (MMLU etc.; posext/eval/shortctx.py). Cite each dataset.
+% RULER data seeds: 42 (test, 500 prompts per task and length), 1234 (validation, 100). Passkey seeds: 1 / 0. Our own
+% Hugging Face inference: say so in appendix/implementation.tex. Archive: archive/sections45_before_restructure/.
 
 \subsection{Evaluation metrics}
 \label{sec:metrics}
 
-Retrieval is used only for evaluation, with two synthetic benchmarks.
-Passkey \citep{mohtashami2023landmark} inserts a random five-digit key into
-repeated filler at a controlled depth; we score exact key recovery
-(500 prompts per length for test and for validation; seeds 1 / 0).
-RULER \citep{hsieh2024ruler}: we evaluate the eight NIAH task variants
-at 4k / 8k / 16k (500 test / 100 validation samples per task and length; seeds 42 / 1234), with prompts from RULER's scripts and official string-match
-scoring under greedy decoding; inference uses our own Hugging Face code, since RULER's
-vLLM pipeline cannot run our patched attention.
-Our main metric is the mean RULER score over the eight tasks at 16k; passkey accuracy and
-PG-19 perplexity are secondary. The same metrics at 4k check for short-context regression.
-A successful method beats tuned YaRN at 16k while staying close to the unmodified model at 4k.
+\paragraph{Main metric: RULER at 16k.}
+RULER \citep{hsieh2024ruler} hides one or more \emph{needles} in a long text, such as ``One of the special magic numbers for \textit{boring-grip} is: 3226333'', and asks for the value of one key. We report the mean accuracy over its eight needle-in-a-haystack (NIAH) tasks, with 500 test prompts per task and length:
+\begin{itemize}
+\setlength{\itemsep}{0pt}
+\item \textbf{single} (1--3): one needle.
+\item \textbf{multikey} (1--3): needles with other keys act as distractors. In multikey\_1 there are three; in multikey\_2 and multikey\_3 they fill the whole context. The keys and values of multikey\_3 are long random IDs, which makes it the hardest task.
+\item \textbf{multivalue, multiquery}: return all values of one key, or the values of several keys.
+\end{itemize}
 
-\todo{Describe the eight NIAH tasks briefly (single, multikey, multivalue, multiquery) and add the short-context benchmark (MMLU, 5-shot, cloze form).}
+\paragraph{Secondary metrics.}
+\emph{Passkey} \citep{mohtashami2023landmark} hides one five-digit number in repeated filler text (500 prompts per length). \emph{Perplexity} (PPL) is measured on 500 PG-19 test chunks per length. For short contexts, we use MMLU \citep{hendrycks2021mmlu} with five examples, and HellaSwag \citep{zellers2019hellaswag}, ARC-Easy \citep{clark2018arc} and PIQA \citep{bisk2020piqa} with none; we score the text of each answer option, normalized by length.
 
-\feedback{Show one shortened RULER prompt, as on the poster, so the metric is concrete.}
+\paragraph{What counts as success.}
+A method succeeds if it beats tuned YaRN on RULER at 16k and stays close to the base model at 4k.

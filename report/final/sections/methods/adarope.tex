@@ -1,0 +1,17 @@
+% !TEX root = ../../main.tex
+% Shared and per-layer frequencies are ablations: sections/appendix/ablations.tex.
+
+\subsection{AdaRoPE: frequencies and temperature}
+\label{sec:freq-temp}
+
+AdaRoPE gives every head its own rotation speeds and its own attention sharpness. For the speeds, head $h$ scales the frequency of each band $j$ by a learned factor:
+\begin{equation}
+\hat\theta_{h,j} = e^{a_{h,j}}\,\theta_j.
+\label{eq:freq}
+\end{equation}
+For the sharpness, it multiplies its attention logits by a learned scale $\lambda_h$. One parameter, $\tau_h$, sets the sharpness at every length (a larger $\tau_h$ means flatter attention); a second, $\gamma_h$, sets how much it changes on inputs longer than $L$:
+\begin{equation}
+\lambda_h(n) = \frac{1}{\tau_h}\Big[\ln\Big(1 + \frac{\max(n,\,L)}{L}\Big)\Big]^{\gamma_h},
+\label{eq:temp}
+\end{equation}
+where $n$ is the number of tokens the query can attend to. This gives 16{,}384 frequency and 512 temperature parameters. At the start, $a_{h,j}$ matches the frequencies of tuned YaRN, $\tau_h = 1/f^2$ and $\gamma_h = 0$.
