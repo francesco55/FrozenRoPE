@@ -1,7 +1,7 @@
 % !TEX root = ../main.tex
-% NEW.
+% 85% / 0.3%: same derivation as abstract.tex. Similar keys: multikey_2, Table tab:per-task. Passkey: Table tab:main.
 
 \section{Conclusion}
 \label{sec:conclusion}
 
-\todo{Answer the question in a few sentences: how far 16.9K positional parameters go, what still needs W$_Q$/W$_K$ to change (many similar distractors), and whether DaRoPE fills the gap. Check the final wording against the new full fine-tuning and seed results.}
+Most of the retrieval accuracy gained by extending OLMo-2-1B from 4k to 16k tokens does not require changing its pretrained weights. By training only 16.9K per-head frequencies and temperatures, AdaRoPE achieves about 85\% of LoRA's gain over YaRN with 0.3\% of its trained parameters, and it keeps the base model's retrieval accuracy at 4k. Adding parameters does not guarantee better results: DaRoPE's content-dependent positions trail AdaRoPE, and full fine-tuning does not beat LoRA. Positional parameters alone still fall short when many similar keys compete, where training weights helps but does not solve the problem, and AdaRoPE's failure on passkey shows that lower perplexity does not guarantee better retrieval.
