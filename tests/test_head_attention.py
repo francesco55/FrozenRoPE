@@ -262,3 +262,43 @@ def test_cli_defaults_keep_old_behaviour():
     a = ha.parse_args(["run", "--out", "x.json"])
     assert not a.paired_seeds and not a.row_stats and a.knockout_random_like == ""
     assert a.row_layers == list(range(8, 16))
+
+
+def test_reset_only_some_params():
+    """Step 5: reset temperature only or frequencies only; the other kind keeps its trained values."""
+    import pytest
+
+    pos = {"mode": "learned_freq_temp", "granularity": "head", "init_from_yarn": True,
+           "yarn": {"factor": 4.0}, "temp": {"form": "adascale"}}
+    model = make_posext(pos)
+    pe = model.model.posext
+    init = {k: v.detach().clone() for k, v in pe.named_parameters()}
+    with torch.no_grad():
+        for p in pe.parameters():
+            p.add_(0.5)
+    trained = {k: v.detach().clone() for k, v in pe.named_parameters()}
+    ha.reset_positional_layers(model, [0, 1, 2], ["tau", "gamma"])
+    torch.testing.assert_close(pe.tau, init["tau"])
+    torch.testing.assert_close(pe.gamma, init["gamma"])
+    torch.testing.assert_close(pe.a, trained["a"])
+    ha.reset_positional_layers(model, [0, 1, 2], ["a"])
+    torch.testing.assert_close(pe.a, init["a"])  # now both kinds reset
+    with pytest.raises(ValueError, match="log_tau"):
+        ha.reset_positional_layers(model, [0], ["log_tau"])
+
+
+def test_reset_temp_and_freq_together_equals_yarn():
+    """Resetting tau, gamma and a in every layer gives yarn mode exactly (fp32): the reference variant."""
+    pos = {"mode": "learned_freq_temp", "granularity": "head", "init_from_yarn": True,
+           "yarn": {"factor": 4.0}, "temp": {"form": "adascale"}}
+    model = make_posext(pos)
+    yarn = make_posext({"mode": "yarn", "yarn": {"factor": 4.0}})
+    yarn.load_state_dict({k: v for k, v in model.state_dict().items() if "posext" not in k}, strict=False)
+    with torch.no_grad():
+        for p in model.model.posext.parameters():
+            p.add_(0.3)
+    n = model.config.num_hidden_layers
+    ha.reset_positional_layers(model, list(range(n)), ["tau", "gamma"])
+    ha.reset_positional_layers(model, list(range(n)), ["a"])
+    ids = random_ids(1, 30)
+    torch.testing.assert_close(model(input_ids=ids).logits, yarn(input_ids=ids).logits, atol=1e-5, rtol=1e-5)

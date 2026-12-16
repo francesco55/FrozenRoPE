@@ -36,25 +36,41 @@ fi
 #  (b) swap in pos-only (2% passkey): put YaRN-init positional values back into chosen layers.
 # Usage: qsub -v $MYENV scripts/scc/head_causal.qsub   (optional -v NAMES="a b",SWEEPS=...,OUT=...)
 SWEEPS="${SWEEPS:-/projectnb/cs599b1/projects/FrozenRoPE/FrozenRoPE/outputs/sweeps}"
-OUT="${OUT:-outputs/head_attention/causal}"
+OUT="${OUT:-outputs/head_attention/causal2}"
+# Head lists by rule (posext/eval/head_sets.py `sets`), not typed in by hand (F8).
+HEAD_SETS="${HEAD_SETS:-outputs/head_attention/head_sets.json}"
+PK_N="${PK_N:-20}"   # passkey prompts per depth (5 depths -> 100 per variant)
 POS="--run $SWEEPS/xpt3_pos_only/runs/rq4_pos_only_temp_head_yarn__lr3e-3"
 LORA="--run $SWEEPS/xpt3_lora_qk_pos/runs/rq4_lora_temp_head_yarn__lr3e-4"
-LATE5="L12H4,L12H11,L12H13,L11H5,L11H2"
-CTRL5="L11H4,L11H9,L12H1,L12H5,L12H15"
-LATE_ALL="L11H0,L11H2,L11H3,L11H5,L11H7,L11H11,L11H14,L11H15,L12H3,L12H4,L12H6,L12H7,L12H8,L12H11,L12H13,L12H14,L13H4,L13H6,L13H12,L13H13,L13H14"
-CTRL_ALL="L11H4,L11H9,L12H1,L12H2,L12H5,L12H10,L12H12,L12H15,L13H0,L13H1,L13H5,L13H7,L13H8,L13H9,L13H10"
+heads() { "${PY[@]}" -m posext.eval.head_sets get "$HEAD_SETS" "$1"; }
+LATE_NEEDLE="$(heads late_needle)"
+LATE_GAP5="$(heads late_gap5)"
 declare -A V=(
-  [lora_ko_late5]="$LORA --knockout $LATE5"
-  [lora_ko_ctrl5]="$LORA --knockout $CTRL5"
-  [lora_ko_late_all]="$LORA --knockout $LATE_ALL"
-  [lora_ko_ctrl_all]="$LORA --knockout $CTRL_ALL"
-  [pos_reset_11_13]="$POS --reset-pos-layers 11,12,13"
-  [pos_reset_0_2]="$POS --reset-pos-layers 0,1,2"
-  [pos_reset_all]="$POS --reset-pos-layers 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15"
+  # Step 5 (temperature vs frequencies), pos-only: back to the YaRN start for some parameters.
+  [pos_none]="$POS"
+  [pos_reset_temp]="$POS --reset-pos-params tau,gamma"
+  [pos_reset_freq]="$POS --reset-pos-params a"
+  [pos_reset_both]="$POS --reset-pos-params tau,gamma,a"
+  [pos_reset_temp_8_13]="$POS --reset-pos-params tau,gamma --reset-pos-layers 8,9,10,11,12,13"
+  [pos_reset_freq_8_13]="$POS --reset-pos-params a --reset-pos-layers 8,9,10,11,12,13"
+  # Step 4 (F5): LoRA QK + pos, knock-outs vs matched random controls (same heads per layer).
+  [lora_none]="$LORA"
+  [lora_ko_late_needle]="$LORA --knockout $LATE_NEEDLE"
+  [lora_ko_late_gap5]="$LORA --knockout $LATE_GAP5"
 )
-for name in ${NAMES:-lora_ko_late5 lora_ko_ctrl5 lora_ko_late_all lora_ko_ctrl_all pos_reset_11_13 pos_reset_0_2 pos_reset_all}; do
+# Layers 11 and 12 have 8 of 16 heads in late_needle, so a matched draw takes all 8 others there;
+# only layer 13 varies between draws, hence 3 draws are enough.
+for s in 0 1 2; do
+  V[lora_ko_random_late_needle_s$s]="$LORA --knockout-random-like $LATE_NEEDLE --knockout-seed $s"
+done
+DEFAULT_NAMES="pos_none pos_reset_temp pos_reset_freq pos_reset_both pos_reset_temp_8_13 pos_reset_freq_8_13 \
+lora_none lora_ko_late_needle lora_ko_late_gap5 \
+lora_ko_random_late_needle_s0 lora_ko_random_late_needle_s1 lora_ko_random_late_needle_s2"
+# Every variant: passkey@16k, same prompts (--paired-seeds, same lengths), digit needle, per-row stats.
+for name in ${NAMES:-$DEFAULT_NAMES}; do
+  if [[ -f "$OUT/${name}.json" ]]; then echo "skip $name (done)"; continue; fi
   # shellcheck disable=SC2086
   "${PY[@]}" -m posext.eval.head_attention run ${V[$name]} --device cuda \
-    --task passkey --lengths 16384 --n-per-cell 10 --out "$OUT/${name}.json"
+    --task passkey --lengths 16384 --n-per-cell "$PK_N" --paired-seeds --row-stats --out "$OUT/${name}.json"
 done
 "${PY[@]}" -m posext.eval.head_attention summarize "$OUT"/*.json
