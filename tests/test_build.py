@@ -187,6 +187,32 @@ def test_load_rejects_mismatched_config(checkpoint: str, tmp_path: Path) -> None
         load_positional(other, tmp_path)
 
 
+@pytest.mark.parametrize("old_darope", [{"eps": 1e-5, "rms_norm_input": True},
+                                        {"length": None, "eps": 1e-5, "rms_norm_input": True}])
+@torch.no_grad()
+def test_load_accepts_configs_saved_before_optional_fields(
+    checkpoint: str, tmp_path: Path, old_darope: dict
+) -> None:
+    """Runs saved before `darope.length` existed (field missing) or with it null still load
+    exactly (the xpt3_* runs; F7 in Francesco's head-analysis review)."""
+    model = trained(checkpoint, EXPECTED_TRAINABLE["temp-adascale"][0])
+    save_positional(model, tmp_path)
+    meta = json.loads((tmp_path / CONFIG_FILE).read_text())
+    meta["posext"]["darope"] = old_darope
+    (tmp_path / CONFIG_FILE).write_text(json.dumps(meta))
+    loaded = load_trained(tmp_path, dtype=torch.float32, attn_implementation="eager")
+    for n, p in model.posext.named_parameters():
+        assert torch.equal(getattr(loaded.posext, n), p), n
+
+
+def test_load_still_rejects_real_darope_difference(checkpoint: str, tmp_path: Path) -> None:
+    """Canonicalizing the config must not hide a real difference in an optional field."""
+    save_positional(trained(checkpoint, {"mode": "darope", "darope": {"eps": 1e-4, "length": 64}}), tmp_path)
+    other = load(checkpoint, {"mode": "darope", "darope": {"eps": 1e-4}})
+    with pytest.raises(ValueError, match="darope"):
+        load_positional(other, tmp_path)
+
+
 def test_load_rejects_missing_weights(checkpoint: str, tmp_path: Path) -> None:
     """A run whose weights file lacks a parameter cannot load silently as the identity model."""
     from safetensors.torch import load_file, save_file

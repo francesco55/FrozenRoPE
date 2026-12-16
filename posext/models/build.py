@@ -255,6 +255,16 @@ def read_positional_config(run_dir: str | Path) -> dict[str, Any]:
     return meta
 
 
+def _canonical_posext(d: dict[str, Any]) -> dict[str, Any]:
+    """A posext config dict in canonical form, for comparing saved and model configs.
+
+    Optional fields added after runs were saved (e.g. `darope.length`) are missing from older
+    `positional_config.json` files and stored as null in others; parsing both sides through
+    `PosConfig` fills the defaults, so those compare equal while real differences still raise.
+    """
+    return PosConfig.from_dict(d).to_dict()
+
+
 @torch.no_grad()
 def load_positional(model: Olmo2PosExtForCausalLM, run_dir: str | Path) -> None:
     """Load trained positional parameters into `model`, strictly.
@@ -264,11 +274,12 @@ def load_positional(model: Olmo2PosExtForCausalLM, run_dir: str | Path) -> None:
     untrained (identity) model.
     """
     meta = read_positional_config(run_dir)
-    if meta["posext"] != model.config.posext:
+    saved_pos, model_pos = _canonical_posext(meta["posext"]), _canonical_posext(model.config.posext)
+    if saved_pos != model_pos:
         diff = {
-            k: (meta["posext"].get(k), model.config.posext.get(k))
-            for k in set(meta["posext"]) | set(model.config.posext)
-            if meta["posext"].get(k) != model.config.posext.get(k)
+            k: (saved_pos.get(k), model_pos.get(k))
+            for k in set(saved_pos) | set(model_pos)
+            if saved_pos.get(k) != model_pos.get(k)
         }
         raise ValueError(f"Saved posext config differs from the model's (saved, model): {diff}")
     saved = load_file(Path(run_dir) / WEIGHTS_FILE)
