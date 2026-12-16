@@ -171,6 +171,14 @@ def test_saved_run_is_small(checkpoint: str, tmp_path: Path) -> None:
     assert size < 4 * L * H * F + 4096  # float32 values + small header and JSON
 
 
+def test_saved_weights_are_group_accessible(checkpoint: str, tmp_path: Path) -> None:
+    """Teammates can load saved runs: safetensors alone would leave the files at mode 600."""
+    save_positional(trained(checkpoint, {"mode": "learned_freq"}), tmp_path, extra={"full_ft": True})
+    files = list(tmp_path.glob("*.safetensors"))
+    assert len(files) == 2
+    assert all(f.stat().st_mode & 0o060 == 0o060 for f in files)
+
+
 def test_load_rejects_mismatched_config(checkpoint: str, tmp_path: Path) -> None:
     """Loading a run into a model with a different positional config raises."""
     save_positional(trained(checkpoint, {"mode": "learned_freq", "granularity": "head"}), tmp_path)

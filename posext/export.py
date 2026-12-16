@@ -12,7 +12,7 @@ import logging
 import shutil
 from pathlib import Path
 
-from posext.models.build import load_trained
+from posext.models.build import load_trained, share_with_group
 from posext.models.olmo2_posext import Olmo2PosExtConfig, Olmo2PosExtForCausalLM, Olmo2PosExtModel
 
 logger = logging.getLogger(__name__)
@@ -39,6 +39,8 @@ def export_full_model(run_dir: str | Path, export_dir: str | Path) -> Path:
     config.model_type = "olmo2_posext"
     config.save_pretrained(export_dir)
     model.save_pretrained(export_dir)
+    for weights in export_dir.glob("*.safetensors"):
+        share_with_group(weights)
 
     for name in _MODEL_FILES:
         shutil.copy2(_PKG_MODELS / name, export_dir / name)

@@ -15,6 +15,8 @@ from pathlib import Path
 import torch
 from safetensors.torch import load_file, save_file
 
+from posext.models.build import share_with_group
+
 logger = logging.getLogger(__name__)
 
 LORA_WEIGHTS = "lora.safetensors"
@@ -122,6 +124,7 @@ def save_lora(model: torch.nn.Module, out_dir: str | Path, settings: LoraSetting
         raise RuntimeError("lora.enabled but no LoRA parameters found on the model")
     tensors = {k: v.detach().to("cpu").contiguous() for k, v in state.items()}
     save_file(tensors, out / LORA_WEIGHTS)
+    share_with_group(out / LORA_WEIGHTS)
     (out / LORA_CONFIG).write_text(json.dumps(asdict(settings), indent=2))
     return out
 

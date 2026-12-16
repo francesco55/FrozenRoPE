@@ -168,6 +168,16 @@ def enable_gradient_checkpointing(model: Olmo2PosExtForCausalLM) -> None:
 # ---- saving and loading trained positional parameters --------------------------------
 
 
+def share_with_group(path: str | Path) -> None:
+    """Add group read/write to a saved weight file.
+
+    safetensors creates files as mode 600 whatever the umask, which also masks out the shared
+    SCC folder's ACLs, so teammates could not load the weights.
+    """
+    path = Path(path)
+    path.chmod(path.stat().st_mode | 0o060)
+
+
 def save_full(model: Olmo2PosExtForCausalLM, out_dir: str | Path) -> Path:
     """Save backbone weights (everything except posext and LoRA) for RQ4 full fine-tuning.
 
@@ -185,6 +195,7 @@ def save_full(model: Olmo2PosExtForCausalLM, out_dir: str | Path) -> Path:
     if not tensors:
         raise RuntimeError("save_full found no backbone parameters")
     save_file(tensors, out / FULL_WEIGHTS_FILE)
+    share_with_group(out / FULL_WEIGHTS_FILE)
     return out
 
 
@@ -218,6 +229,7 @@ def save_positional(model: Olmo2PosExtForCausalLM, out_dir: str | Path, extra: d
     out.mkdir(parents=True, exist_ok=True)
     tensors = {n: p.detach().to("cpu", torch.float32).contiguous() for n, p in model.posext.named_parameters()}
     save_file(tensors, out / WEIGHTS_FILE)
+    share_with_group(out / WEIGHTS_FILE)
     meta = {
         "format_version": FORMAT_VERSION,
         "base_model": model.config._name_or_path,
