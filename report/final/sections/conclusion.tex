@@ -5,3 +5,9 @@
 \label{sec:conclusion}
 
 Most of the retrieval accuracy gained by extending OLMo-2-1B from 4k to 16k tokens does not require changing its pretrained weights. By training only 16.9K per-head frequencies and temperatures, AdaRoPE achieves about 85\% of LoRA's gain over YaRN with 0.3\% of its trained parameters, and it keeps the base model's retrieval accuracy at 4k. Adding parameters does not guarantee better results: DaRoPE's content-dependent positions trail AdaRoPE, and full fine-tuning does not beat LoRA. Positional parameters alone still fall short when many similar keys compete, where training weights helps but does not solve the problem, and AdaRoPE's failure on passkey shows that lower perplexity does not guarantee better retrieval.
+
+% Future work lives here, not in its own section (old text: archive/future_work_removed/). It counts toward the page limit.
+\paragraph{Future work.}
+The next step is to explain AdaRoPE's two failures by analyzing attention. On passkey, we would follow individual heads during training to see whether they stop attending to the key, or still attend to it but no longer copy it. On multikey\_2, we would measure which distractors each model attends to and why. AdaRoPE's wrong needles come mostly from the start of the context and YaRN's from the end, which suggests that position, rather than the key, often decides which needle is chosen.
+
+A second question is how few weights must be trained to tell similar keys apart. A natural test is to combine AdaRoPE with a very small LoRA, limited to the query and key projections of a few layers. We would also test whether our findings carry over to larger models and to tasks that combine information from across a document.
