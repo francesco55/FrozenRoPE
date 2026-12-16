@@ -1,0 +1,7 @@
+% !TEX root = ../../main.tex
+
+Nearly every open-weight language model encodes position with rotary embeddings (RoPE; \citealp{su2021roformer}), and nearly every one degrades sharply once its input exceeds the length $L$ it was pretrained on \citep{chen2023pi, peng2024yarn}. OLMo-2-1B \citep{olmo2024olmo2}, for example, is trained with $L = 4096$. Given a 16k-token book, its perplexity explodes, and it fails every RULER retrieval task \citep{hsieh2024ruler} at 8k and 16k, although the whole input fits in memory (Table~\ref{tab:main}). Pretraining at longer lengths is costly, since attention compute grows quadratically with length (16 times more at 16k than at 4k), so cheap extension of existing models is a practical, widely shared problem.
+
+Existing remedies each carry a cost. Rescaling RoPE by hand needs no training, but it can sacrifice performance at the lengths the model already handled: in our experiments, tuned YaRN loses over a third of the base model's retrieval score at 4k. Fine-tuning the weights avoids much of this loss, but full fine-tuning of a 7B model to 16k takes about 16 hours on eight A100s \citep{chen2024longlora}, and it updates every parameter to address what may be largely a positional problem. We ask how far one can get by training the positional parameters alone.
+
+\feedback{The introduction reads as interpretability. Lead with parameter-efficient extension.}

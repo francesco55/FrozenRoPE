@@ -1,0 +1,20 @@
+% !TEX root = ../../main.tex
+% RQ1.
+
+\subsection{Learned frequencies and temperature}
+\label{sec:freq-temp}
+
+\paragraph{Learned frequencies.} Following LeRoPE \citep{karypis2026lerope} and AdaRoPE \citep{wang2026adarope}, each band's frequency gets a learned log-scale, $\hat\theta_{g,j} = e^{a_{g,j}}\theta_j$, where $g$ sets the granularity: one vector for the model (\emph{shared}, as in LeRoPE; 64 parameters), one per layer (1{,}024), or one per head (16{,}384, as in AdaRoPE), started at $a = 0$ (stock RoPE) or at YaRN's frequencies.
+
+\paragraph{Learned temperature.} Against flatter attention, each head multiplies its queries, and so its logits, by AdaRoPE's
+length-dependent scale
+\begin{equation}
+\lambda_h(i) = \frac{1}{\tau_h}\Big[\ln\Big(1 + \frac{\max(i+1,\,L)}{L}\Big)\Big]^{\gamma_h},
+\end{equation}
+with $\tau_h, \gamma_h$ learned per head (512 parameters) and $i+1$ the number of keys query $i$ sees. With $\tau_h$ alone, the temperature is constant: sharpening that helps at 16k changes the model equally at 4k. The bracket is constant up to $L$ and grows beyond it, so $\gamma_h$ sets how much a head sharpens on long contexts, separately from $\tau_h$. Initialization: $\tau_h = 1, \gamma_h = 0$ ($\lambda_h = 1$), or $\tau_h = 1/f^2$ for the YaRN start ($f$: YaRN's attention factor).
+
+\outdated{Name the method. The poster calls the per-head version with temperature \textbf{AdaRoPE}; shared and per-layer are ablations.}
+
+\outdated{YaRN start. The main run starts from \emph{tuned} YaRN ($f = 1.2$, $f^2 = 1.44$), not YaRN's defaults as in the midway runs ($f^2 = 1.30$).}
+
+\feedback{Explain $\lambda_h$ in words first: one knob for sharpness, one for how it grows with length.}

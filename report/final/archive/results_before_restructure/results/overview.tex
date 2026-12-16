@@ -1,0 +1,10 @@
+% !TEX root = ../../main.tex
+
+\input{tables/main_results}
+
+All models extend the frozen OLMo-2-1B from 4k to 16k tokens. Table~\ref{tab:main} gives test results for the baselines and three families of learned models: frequencies only, frequencies with a learned temperature (from $a = 0$ or from YaRN), and the latter trained with PoSE on 4k text only.
+
+% Values: Documentation/poster_briefing.md section 4 (checked against test_*.json on 2026-12-15).
+\outdated{Table~\ref{tab:main} and this paragraph. New main table, RULER at 4k / 8k / 16k: Base 72.8 / 0 / 0; YaRN 46.0 / 35.0 / 23.9; AdaRoPE 75.1 / 66.0 / 57.4; LoRA Q/K 75.6 / 67.8 / 60.2; LoRA 77.9 / 70.7 / 63.2; full fine-tuning and DaRoPE pending. Keep perplexity and passkey@16k columns. The midway rows (granularity, start, PoSE) move to the appendix.}
+
+\todo{Report mean and spread over seeds once seeds 1--2 finish. Do not mix midway and new perplexities in one table.}

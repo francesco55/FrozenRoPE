@@ -1,0 +1,8 @@
+% !TEX root = ../../main.tex
+
+\paragraph{How obvious solutions fail.}
+Position Interpolation (PI; \citealp{chen2023pi}) divides every position by $L'/L$, which keeps slow-band angles in range but also compresses the fast bands; it harms the model even at 4k. YaRN \citep{peng2024yarn} interpolates only the slow bands and sharpens attention with a temperature, but it applies one hand-designed rule to every head, and its default settings fall far short of settings found by a grid search on validation data (Table~\ref{tab:main}).
+
+\outdated{``Default settings fall far short'' is no longer the main point: tuned YaRN itself loses short context and the middle of long inputs.}
+
+\todo{Add the other obvious solution, training the weights (LoRA, full fine-tuning), and what it costs in trainable parameters.}

@@ -1,0 +1,12 @@
+% !TEX root = ../../main.tex
+
+\subsection{Model and implementation}
+\label{sec:model}
+
+\paragraph{Model.} We extend OLMo-2-0425-1B \citep{olmo2024olmo2}: 16 layers of 16 heads (no grouped-query attention), head dimension 128 (64 bands), RoPE base $b = 5\times10^5$, $L = 4096$.
+
+\paragraph{Implementation.} We patch the Hugging Face OLMo-2 code \citep{wolf2020transformers} so that each attention layer rotates its queries and keys with its own parameters. All of $\phi$ sits in one float32 module (PI and YaRN are fixed settings of it), and every learned mode starts with logits identical to the stock model (unit-tested).
+
+\todo{Give the total parameter count (1.48B; the poster's method box says 1.2B, which is wrong) and a table of methods, what each trains, and how many parameters: YaRN 0, AdaRoPE 16.9K, DaRoPE ${\sim}$525K, LoRA Q/K 1.05M, LoRA 6.03M, full fine-tuning 1.48B.}
+
+\feedback{Move the implementation paragraph to the appendix.}

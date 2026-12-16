@@ -1,0 +1,18 @@
+% !TEX root = ../../main.tex
+% RQ4. Text moved unchanged from the midway Future Work section: still in the future tense and labelled a stretch goal.
+% Missing: LoRA targets and ranks, full fine-tuning setup; configs/rq4/.
+
+\subsection{Training the backbone: LoRA and full fine-tuning}
+\label{sec:backbone}
+
+\paragraph{RQ4 (stretch).}
+If learned positions still fall short, is the rest of the problem in the backbone weights?
+To find out, we will unfreeze them step by step, first with LoRA \citep{hu2022lora} on the
+query and key projections, then with full fine-tuning, and measure how much each step adds.
+
+\outdated{``(stretch)'' and future tense. This is now the central comparison.}
+
+% configs/rq4/{lora_qk_yarn_tuned,lora_all_yarn_tuned,fft_yarn_tuned}.yaml
+\todo{Setup: LoRA rank 8, $\alpha = 16$, dropout 0.05, on Q/K (1.05M) or on every linear layer (6.03M); full fine-tuning of all 1.48B weights with fp32 master weights. All on top of fixed tuned YaRN.}
+
+\todo{One-sentence explanation of LoRA for readers who have not seen it.}

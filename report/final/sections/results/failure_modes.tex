@@ -1,0 +1,48 @@
+% !TEX root = ../../main.tex
+% Source: Documentation/depth_analysis.md (seed 0) and outputs/depth_analysis/{xp,xpt3,d1214}/ruler (all seeds).
+% Exploratory: we had no hypothesis about depth beforehand, so do not write it as one.
+% FEEDBACK: the discussion was called meandering. One claim per paragraph, each tied to one table or figure.
+
+\subsection{The remaining gap is mostly in telling similar keys apart}
+\label{sec:results-failures}
+
+\input{tables/per_task_16k}
+
+\paragraph{Which tasks.}
+Where does AdaRoPE fall short of LoRA? Not in finding a needle: with a single needle, both are close to the ceiling (Table~\ref{tab:per-task}). The gap opens when the context also holds needles with other keys. The multikey tasks account for about two thirds of it, and multikey\_2, whose haystack consists entirely of distractor needles, accounts for almost half. There AdaRoPE stays near zero, like YaRN, while LoRA answers about a quarter of the prompts. No method solves multikey\_3, so LoRA reduces this problem rather than removing it.
+
+% Regenerate: figures/make_figs.py. Replaces the poster's heatmap, which includes the invalid full fine-tuning run.
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{fig_depth_multikey1.pdf}
+  \caption{Accuracy (\%) on multikey\_1 by needle position (0: start of the context, 90: last tenth, just before the question). Each cell covers 33--65 prompts, so differences below about 14 points are within noise.}
+  \label{fig:depth}
+\end{figure}
+
+\paragraph{Which positions.}
+Figure~\ref{fig:depth} shows accuracy by needle position on multikey\_1, the task where position matters most. At 4k, even the base model is weaker in the middle of the context. At 16k, YaRN makes this much worse and finds almost nothing between 50\% and 80\%. AdaRoPE repairs the middle, and its remaining gap to LoRA is largest in the first third of the context, the part farthest from the question.
+
+% First tenth, multikey_2 @16k, per seed: AdaRoPE 99/97/81% (187/179/53 copies), LoRA Q/K 44/47/40%, LoRA 28%; chance 10%. YaRN: last tenth 60% (169 copies).
+% Do NOT use the pooled "AdaRoPE 55% from the first tenth": it is all multikey_2 (multikey_1: 3-4%, below chance) and drops to 24% on seed 2.
+\paragraph{Which wrong answers.}
+On multikey\_2, the errors suggest that AdaRoPE falls back on position. When it returns the value of a wrong needle, that needle comes from the first tenth of the context in 81--99\% of cases, depending on the seed; chance is 10\%. YaRN prefers the other end, with 60\% from the last tenth. LoRA has a weaker preference for the start (28\%). This pattern is specific to multikey\_2: on multikey\_1, AdaRoPE does not favor the first tenth. One explanation is that the query and key projections must change before a head can separate many similar keys, which positional parameters alone cannot do.
+
+% Only if someone owns it: no code or results yet. Method and scope: Documentation/next_steps_plan.md, step 2 (Wu et al. 2024; AdaRoPE).
+% Use d1214_pos_only_s1 for AdaRoPE: current code refuses runs saved before darope.length existed (e.g. xpt3_pos_only).
+\todo{Attention analysis, only if run; otherwise name it in Future Work. One question: on multikey\_2, how much attention goes to the correct needle and how much to the distractors, for YaRN, AdaRoPE and LoRA Q/K? This would test the explanation above. If space allows: are the heads AdaRoPE changes most the retrieval heads?}
+
+% Test passkey@16k: YaRN 77%; AdaRoPE 6.0 / 0.6 / 0.8% (seeds 0/1/2); LoRA Q/K 99/99/99%; LoRA 100%.
+% Every method keeps its final checkpoint in Table tab:main; early stopping is a separate finding, not a new selection rule.
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{fig_passkey_training.pdf}
+  \caption{Validation passkey accuracy at 16k during training (100 prompts per point). LoRA Q/K is the mean over three seeds.}
+  \label{fig:passkey-training}
+\end{figure}
+
+\paragraph{Training longer can break retrieval.}
+AdaRoPE also fails a test that YaRN mostly passes. On passkey at 16k, YaRN finds 77\% of the keys and LoRA nearly all of them, but AdaRoPE finds 2\% and usually continues the filler text instead of answering. The key is not out of reach: AdaRoPE is near the ceiling on RULER's single\_1, which also hides a number in repeated sentences.
+
+The failure develops during training (Figure~\ref{fig:passkey-training}). Passkey accuracy collapses on every seed while perplexity keeps improving, so this looks like a mismatch between the training objective and retrieval, not overfitting. Stopping early helps, but not reliably. On one seed, the checkpoint after 100 steps keeps YaRN's passkey accuracy and already has most of AdaRoPE's RULER gain, at a cost of one to three points (Appendix, Table~\ref{tab:early-stop}). On another seed, passkey has already dropped to 27\% by then. LoRA shows no such collapse. Perplexity alone is therefore a poor guide for choosing a model.
+
+\todo{Test scores of the step-100 checkpoints on seeds 1 and 2 (\texttt{scripts/scc/queue\_snapshot\_test.py}); then replace ``on one seed'' with the result over three seeds.}

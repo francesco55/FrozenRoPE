@@ -1,0 +1,20 @@
+% !TEX root = ../../main.tex
+% FEEDBACK: more evaluations would be nice and probably cheap.
+
+\subsection{Learned positions avoid YaRN's short-context loss}
+\label{sec:results-short}
+
+\paragraph{Retrieval at 4k.}
+Does a longer context come at the expense of inputs the model already handled? With YaRN it does: applied to a frozen model, tuned YaRN lowers RULER accuracy at 4k from 72.8 to 46.0, consistent with prior reports of short-context degradation \citep{wang2026adarope, chen2023pi}. Learning the positional parameters recovers it ($74.9 \pm 1.0$ over three seeds), at a small residual cost in perplexity (13.8, compared with 13.4 for the base model). LoRA recovers both.
+
+The average hides one difference. AdaRoPE improves on the base model when several values must be returned, but is worse on multikey\_2 even at 4k, where LoRA is better than the base model (Appendix, Table~\ref{tab:per-task-full}). The weakness in \S\ref{sec:results-failures} is therefore not only a long-context problem.
+
+\input{tables/short_context}
+
+% lm-eval paired differences not computed; standard errors are about 0.4 (MMLU), 0.5 (HellaSwag), 0.9 (ARC-Easy), 1.0 (PIQA).
+\paragraph{Knowledge and reasoning.}
+Standard short-context benchmarks barely change (Table~\ref{tab:short}). YaRN loses over a third of its RULER accuracy at 4k but less than one point on MMLU, so its damage seems specific to retrieval. ARC-Easy shows the largest drops, up to 3.6 points for LoRA Q/K.
+
+\todo{AdaRoPE is missing from Table~\ref{tab:short}, and the section needs it: the job on seed 0 (\texttt{xpt3\_pos\_only}) failed on a config check, so rerun on \texttt{d1214\_pos\_only\_s1}. LoRA (\texttt{d1214\_lora\_all\_yarn\_s1}) is queued; full fine-tuning follows its rerun.}
+
+\todo{Cite MMLU, HellaSwag, ARC and PIQA (not in references.bib) and describe the setup in \S\ref{sec:metrics}: MMLU 5-shot in cloze form, the others 0-shot, length-normalized accuracy.}

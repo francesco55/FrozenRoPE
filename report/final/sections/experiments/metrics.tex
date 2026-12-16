@@ -1,0 +1,21 @@
+% !TEX root = ../../main.tex
+% Missing: short-context retention (MMLU etc.; posext/eval/shortctx.py). Cite each dataset.
+
+\subsection{Evaluation metrics}
+\label{sec:metrics}
+
+Retrieval is used only for evaluation, with two synthetic benchmarks.
+Passkey \citep{mohtashami2023landmark} inserts a random five-digit key into
+repeated filler at a controlled depth; we score exact key recovery
+(500 prompts per length for test and for validation; seeds 1 / 0).
+RULER \citep{hsieh2024ruler}: we evaluate the eight NIAH task variants
+at 4k / 8k / 16k (500 test / 100 validation samples per task and length; seeds 42 / 1234), with prompts from RULER's scripts and official string-match
+scoring under greedy decoding; inference uses our own Hugging Face code, since RULER's
+vLLM pipeline cannot run our patched attention.
+Our main metric is the mean RULER score over the eight tasks at 16k; passkey accuracy and
+PG-19 perplexity are secondary. The same metrics at 4k check for short-context regression.
+A successful method beats tuned YaRN at 16k while staying close to the unmodified model at 4k.
+
+\todo{Describe the eight NIAH tasks briefly (single, multikey, multivalue, multiquery) and add the short-context benchmark (MMLU, 5-shot, cloze form).}
+
+\feedback{Show one shortened RULER prompt, as on the poster, so the metric is concrete.}

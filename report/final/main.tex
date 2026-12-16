@@ -1,0 +1,42 @@
+% CS599 B1 final report (due 2026-12-17): 4-6 pages in ACL format. References, author contributions
+% and limitations do not count toward the limit (the instructions do not mention appendices).
+% Build: latexmk -pdf main.tex   (clean: latexmk -C)
+% Style files acl.sty / acl_natbib.bst copied from github.com/acl-org/acl-style-files
+% (commit d5adc823ff0f80f98c80405ca0ab66c68e684409).
+\documentclass[11pt]{article}
+
+% "final" = camera-ready: author names, no line numbers, no page numbers.
+% ("preprint" is the same with page numbers; "review" anonymizes and adds line numbers.)
+\usepackage[final]{acl}
+\input{preamble}
+
+\title{Parameter Efficient Context Extension}
+
+\author{Adithya Darshan Nayak \quad Nandini Narvekar \quad Francesco Zeolla \\
+  Boston University \\
+  \texttt{\{adithyad, nnandini, fdzeolla\}@bu.edu}}
+
+\begin{document}
+\maketitle
+
+\input{sections/abstract}
+\input{sections/introduction}
+\input{sections/background}
+\input{sections/methods}
+\input{sections/experiments}
+\input{sections/results}
+\input{sections/future_work}
+\input{sections/conclusion}
+\label{end-of-counted-pages} % its page number in main.aux is the length that counts
+
+% Not counted toward the page limit.
+\input{sections/limitations}
+\input{sections/author_contributions}
+\input{sections/code}
+
+\bibliography{references}
+
+\clearpage
+\input{sections/appendix}
+
+\end{document}
