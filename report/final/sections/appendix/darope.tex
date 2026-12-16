@@ -12,11 +12,10 @@ DaRoPE was proposed for models trained from scratch. We add it to a frozen pretr
 Table~\ref{tab:darope} shows that neither $4L$ version retrieves anything at 8k or 16k, and both are worse than the base model at 4k. Across learning rates, higher values damage short context more. Training barely moves the prior weight $\alpha_h$, partly because it shares a small learning rate with $w_h$, so the content term does most of the work. Two things likely go wrong. The content term shifts each token's slow-band position, including inside the first 4k tokens, where the frozen model expects exact positions. And a coordinate that reaches 16k still produces slow-band angles the model never saw in pretraining, which the original bound is meant to prevent.
 
 \paragraph{The starting point matters.}
-Bounding the coordinate by $L$ and compressing positions by four on the slow bands (PI prior) keeps angles in the pretraining range, but still fails at 16k. Starting the same model from tuned YaRN changes only the fixed fast bands, and it raises RULER at 16k from 0.2 (one seed) to 42.0 (mean of three). Each version uses its own selected learning rate.
+Bounding the coordinate by $L$ and compressing positions by four on the slow bands (PI prior) keeps angles in the pretraining range, but still fails at 16k. This version starts broken: the slow bands are compressed but the neighboring fast bands are not, so they disagree about distance. Before training, its validation perplexity at 4k is 153 (without a temperature), and training only partly repairs it. Starting the same model from tuned YaRN changes only the fixed fast bands, and it raises RULER at 16k from 0.2 (one seed) to 42.0 (mean of three). Each version uses its own selected learning rate.
 
-\todo{Expand from report/darope\_notes.md: why the PI prior starts broken (slow and fast bands disagree about distance; untrained validation perplexity at 4k is 153).}
-
-\todo{Not only the temperature: the temperature-only control reaches 30.2 at 16k (Table~\ref{tab:freq-temp}), 12 points below DaRoPE with the same temperature. One seed, and a different learning rate ($3{\times}10^{-3}$ against $3{\times}10^{-5}$).}
+\paragraph{Not only the temperature.}
+The gain over YaRN does not come from the temperature alone: training only the temperature reaches 30.2 at 16k (Table~\ref{tab:freq-temp}), 12 points below DaRoPE. This control uses one seed and a different learning rate, so the size of the difference is uncertain.
 
 \paragraph{No benefit with many distractors.}
 We expected content-dependent positions to help on multikey\_2, where AdaRoPE fails. They do not: at 16k, DaRoPE from YaRN reaches $1.7 \pm 0.5$, against $0.5 \pm 0.1$ for AdaRoPE and $13.4 \pm 5.0$ for LoRA Q/K. The other versions cannot test this, because they also fail without distractors.

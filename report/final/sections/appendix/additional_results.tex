@@ -45,9 +45,30 @@ Table~\ref{tab:early-stop} compares the final AdaRoPE checkpoints with the check
 % at step 100 the means match across seeds, but passkey is 80/27/77%.
 The cause remains open. Attention becomes flatter during training: the mean temperature $\tau$ rises from 0.69 to 0.79 after 100 steps and to 0.86 at the end. But this path is nearly identical on all three seeds, while passkey accuracy at step 100 ranges from 27\% to 80\%. The average temperature alone therefore cannot explain the collapse.
 
-% Examples: Documentation/Poster.md, Part 2. Example 2 (AdaRoPE copies the first needle, multikey_1 #137) is NOT typical of
-% multikey_1, where AdaRoPE rarely does this: take a multikey_2 prompt instead.
-\todo{Example prompts: one shortened multikey\_1 prompt with each model's answer (Poster.md, Part 2, example 1), and one multikey\_2 prompt where AdaRoPE copies the first needle.}
+% Source: Documentation/Poster.md, Part 2 (multikey_1 test #401; YaRN tuned, AdaRoPE seed 0). YaRN's multikey_1 misses: 225 of 351 have no number.
+\paragraph{Example prompt.}
+Figure~\ref{fig:example-prompt} shows a shortened multikey\_1 prompt. YaRN returns the number closest to the question instead of the one asked for, and AdaRoPE answers correctly. We chose this prompt because the error is easy to see, but it is not YaRN's most common one: in 225 of its 351 wrong answers on this task, YaRN gives no number at all.
+
+\begin{figure}[!htbp]
+\footnotesize
+\raggedright
+\hrule\vspace{4pt}
+A special magic number is hidden within the following text. Make sure to memorize it. I will quiz you about the number afterwards.\\
+{[\ldots]}\\
+\textbf{(48\%) One of the special magic numbers for dashing-refusal is: 5688532.}\\
+{[\ldots]}\\
+(51\%) One of the special magic numbers for malicious-vector is: 3063211.\\
+{[\ldots]}\\
+(79\%) One of the special magic numbers for noiseless-dynasty is: 4537478.\\
+{[\ldots]}\\
+(100\%) One of the special magic numbers for hilarious-stot is: 2505169.\\
+What is the special magic number for dashing-refusal mentioned in the provided text?
+\vspace{4pt}\hrule\vspace{4pt}
+\textbf{YaRN:} 2505169 (wrong needle)\\
+\textbf{AdaRoPE:} 5688532 (correct)
+\vspace{4pt}\hrule
+\caption{A multikey\_1 test prompt at 16k, with the answers of YaRN and AdaRoPE (one seed). The correct needle is in bold. Percentages give each needle's position in the context and are not part of the prompt; [\ldots] marks omitted essay text.}
+\label{fig:example-prompt}
+\end{figure}
 
 % fig5_error_mix.png in Documentation/figures/depth_trimmed includes the invalid full fine-tuning run.
-\todo{Optional: kinds of wrong answer per model at 16k (regenerate the error-mix figure without the invalid full fine-tuning run) and training curves.}
