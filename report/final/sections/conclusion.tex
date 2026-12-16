@@ -9,5 +9,6 @@ Most of the retrieval accuracy gained by extending OLMo-2-1B from 4k to 16k toke
 % Future work lives here, not in its own section (old text: archive/future_work_removed/). It counts toward the page limit.
 \paragraph{Future work.}
 The next step is to explain AdaRoPE's two failures by analyzing attention. On passkey, we would follow individual heads during training to see whether they stop attending to the key, or still attend to it but no longer copy it. On multikey\_2, we would measure which distractors each model attends to and why. AdaRoPE's wrong needles come mostly from the start of the context and YaRN's from the end, which suggests that position, rather than the key, often decides which needle is chosen.
+\todo{If the attention analysis of the passkey failure is completed: supplement, edit, or remove the passkey part of this paragraph with its findings (it would no longer be future work).}
 
 A second question is how few weights must be trained to tell similar keys apart. A natural test is to combine AdaRoPE with a very small LoRA, limited to the query and key projections of a few layers. We would also test whether our findings carry over to larger models and to tasks that combine information from across a document.
