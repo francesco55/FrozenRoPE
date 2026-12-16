@@ -78,21 +78,30 @@ def generate_passkey_prompts(
     seed: int = 0,
     prompt_version: str = DEFAULT_PROMPT,
     answer_room: int = 16,
+    per_length_seed: bool = False,
 ) -> list[PasskeyPrompt]:
     """Build prompts: (task description) + filler + key sentence at `depth` + filler + query.
 
     Validation and test must use different seeds (CLAUDE.md). Keys and depths depend only on the
     seed, so v1 and v2 prompts with the same seed ask for the same keys at the same depths.
     v2 prompts are `length - answer_room` tokens long; v1 prompts are exactly `length`.
+
+    By default one random stream runs through all lengths, so the keys at 16k depend on which
+    lengths come before it. With `per_length_seed` each length draws from its own stream
+    (`_length_rng`): the 16k prompts are then the same whether or not 4k is also asked for, so
+    runs with different `lengths` can be paired prompt by prompt. Off by default because it
+    changes the keys of existing evaluations.
     """
     if prompt_version not in PROMPT_VERSIONS:
         raise ValueError(f"prompt_version must be one of {PROMPT_VERSIONS}, got {prompt_version!r}")
     if prompt_version == "v2":
-        return _standard_prompts(tokenizer, lengths, depths, n_per_cell, seed, answer_room)
+        return _standard_prompts(tokenizer, lengths, depths, n_per_cell, seed, answer_room, per_length_seed)
     rng = torch.Generator().manual_seed(seed)
     query_ids = tokenizer(QUERY, add_special_tokens=False)["input_ids"]
     prompts: list[PasskeyPrompt] = []
     for length in lengths:
+        if per_length_seed:
+            rng = _length_rng(seed, length)
         for depth in depths:
             for _ in range(n_per_cell):
                 key = f"{int(torch.randint(0, 100_000, (1,), generator=rng).item()):05d}"
@@ -111,8 +120,14 @@ def generate_passkey_prompts(
     return prompts
 
 
+def _length_rng(seed: int, length: int) -> torch.Generator:
+    """The random stream for one length when `per_length_seed` is on."""
+    return torch.Generator().manual_seed(seed * 1_000_003 + length)
+
+
 def _standard_prompts(
-    tokenizer, lengths: tuple[int, ...], depths: tuple[float, ...], n_per_cell: int, seed: int, answer_room: int
+    tokenizer, lengths: tuple[int, ...], depths: tuple[float, ...], n_per_cell: int, seed: int, answer_room: int,
+    per_length_seed: bool = False,
 ) -> list[PasskeyPrompt]:
     """v2: task description, filler, key line, filler, question; one part per line."""
     rng = torch.Generator().manual_seed(seed)  # same key draws as v1 for the same seed
@@ -124,6 +139,8 @@ def _standard_prompts(
     query_ids = enc("\n" + QUERY)
     prompts: list[PasskeyPrompt] = []
     for length in lengths:
+        if per_length_seed:
+            rng = _length_rng(seed, length)
         prompt_len = length - answer_room
         for depth in depths:
             for _ in range(n_per_cell):

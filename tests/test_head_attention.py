@@ -178,3 +178,87 @@ def test_ruler_probe_marks_distractors():
     p = ha.ruler_probe(_Tok(), row, "niah_multikey_1", 4096)
     marked = "".join(c for c, m in zip(text, p.distractor_mask) if m)
     assert marked == "1111"
+
+
+# ---- step 4 (Francesco's review F1, F4, F5): digit needle, per-row stats, paired prompts, matched control
+
+
+def _olmo_tok():
+    import pytest
+    from transformers import AutoTokenizer
+
+    try:
+        return AutoTokenizer.from_pretrained("allenai/OLMo-2-0425-1B", local_files_only=True)
+    except OSError:
+        pytest.skip("OLMo-2 tokenizer not cached")
+
+
+def test_key_digit_mask_marks_both_key_occurrences():
+    line = "\nThe pass key is 41615. Remember it. 41615 is the pass key.\n"
+    mask = ha.key_digit_mask(_Tok(), line, "41615")
+    assert "".join(c for c, m in zip(line, mask) if m) == "4161541615"
+
+
+def test_passkey_probe_needle_is_digits_inside_key_line():
+    tok = _olmo_tok()
+    for p in ha.passkey_probes(tok, (256,), (0.0, 0.5, 1.0), 2, seed=3):
+        needle = [t for t, m in zip(p.prompt_ids, p.needle_mask) if m]
+        assert tok.decode(needle).replace(" ", "") == p.gold * 2          # digits only, both occurrences
+        assert all(line for m, line in zip(p.needle_mask, p.line_mask) if m)  # inside the key line
+        assert sum(p.line_mask) > sum(p.needle_mask)
+        assert "pass key" in tok.decode([t for t, m in zip(p.prompt_ids, p.line_mask) if m])
+
+
+def test_paired_seeds_give_same_prompts_regardless_of_other_lengths():
+    tok = _olmo_tok()
+
+    def at_256(lengths, paired):
+        return [(p.gold, p.prompt_ids) for p in ha.passkey_probes(tok, lengths, (0.0, 1.0), 2, 7, paired=paired)
+                if p.length == 256]
+
+    assert at_256((256,), True) == at_256((128, 256), True)
+    assert at_256((256,), False) != at_256((128, 256), False)  # the old behaviour (F4)
+
+
+def test_paired_seeds_off_keeps_existing_prompts():
+    tok = _olmo_tok()
+    from posext.eval.passkey import generate_passkey_prompts
+
+    old = generate_passkey_prompts(tok, lengths=(128, 256), depths=(0.0, 1.0), n_per_cell=2, seed=7, prompt_version="v2")
+    new = ha.passkey_probes(tok, (128, 256), (0.0, 1.0), 2, 7)
+    assert [p.key for p in old] == [p.gold for p in new]
+
+
+def test_random_like_heads_matches_counts_and_excludes_reference():
+    ref = ha.parse_heads("L11H0,L11H2,L11H3,L12H4,L13H1")
+    a = ha.random_like_heads(ref, 16, seed=0)
+    assert sorted(layer for layer, _ in a) == [11, 11, 11, 12, 13]
+    assert not set(a) & set(ref) and len(set(a)) == len(a)
+    assert a == ha.random_like_heads(ref, 16, seed=0)
+    assert any(ha.random_like_heads(ref, 16, seed=s) != a for s in range(1, 5))
+    import pytest
+
+    with pytest.raises(ValueError, match="layer 11"):
+        ha.random_like_heads([(11, h) for h in range(9)], 16, seed=0)  # 9 asked, 7 left
+
+
+def test_row_stats_average_to_head_stats_and_line_stat():
+    model = make_posext({})
+    probe = _probe(T=40, ans=4, needle=(12, 14))
+    probe.line_mask = [10 <= j < 16 for j in range(40)]
+    res = ha.probe_heads(model, probe, row_layers=(1, 2))
+    rows = res["rows"]
+    assert rows["layers"] == [1, 2] and len(rows["needle"]) == 2
+    for i, layer in enumerate(rows["layers"]):
+        per_row = torch.tensor(rows["needle"][i])                            # (H, R)
+        assert per_row.shape == (4, 4)
+        torch.testing.assert_close(per_row.mean(-1), torch.tensor(res["heads"]["needle"][layer]), atol=1e-4, rtol=0)
+    line, needle = torch.tensor(res["heads"]["needle_line"]), torch.tensor(res["heads"]["needle"])
+    assert (line >= needle - 1e-6).all() and (line > needle).any()  # line contains the needle
+    assert "rows" not in ha.probe_heads(model, probe)                # off by default
+
+
+def test_cli_defaults_keep_old_behaviour():
+    a = ha.parse_args(["run", "--out", "x.json"])
+    assert not a.paired_seeds and not a.row_stats and a.knockout_random_like == ""
+    assert a.row_layers == list(range(8, 16))

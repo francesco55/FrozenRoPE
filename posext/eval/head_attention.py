@@ -4,13 +4,17 @@ For each prompt (passkey or single-answer RULER NIAH) we append the gold answer 
 and run one full forward pass. For the *answer rows* (the last prompt token and every answer token
 except the last, i.e. the rows that predict the answer tokens) we record, per layer and head:
 
-- `needle`:  attention mass on the needle tokens (the key line for passkey, the gold value for RULER)
+- `needle`:  attention mass on the needle tokens (the key's digit tokens for passkey, the gold value
+             for RULER)
+- `needle_line`: passkey only, mass on the whole key line (what `needle` meant before 2026-12-16)
 - `sink`:    mass on the first `--sink-tokens` tokens
 - `local`:   mass on the `--local-tokens` keys right before the query row
 - `entropy`: entropy of the attention row (nats); log(n_keys) is the uniform maximum
 - `argmax_needle`: share of answer rows whose most-attended key is a needle token
 
-averaged over the answer rows. Per sample we also store the greedy prediction (correct or not), the
+averaged over the answer rows. With `--row-stats` the needle / distractor / argmax stats are also
+stored per answer row for the late layers (`--row-layers`), so e.g. the row writing "416" can be told
+apart from the row writing "15" (an averaged stat mixes them). Per sample we also store the greedy prediction (correct or not), the
 teacher-forced log-probability of the gold answer, and the rank of its first token, so "the heads
 find the needle but the answer is not produced" can be told apart from "nothing finds the needle".
 
@@ -46,7 +50,7 @@ from posext.eval.common import add_model_args, greedy_generate, load_eval_model,
 
 logger = logging.getLogger("posext.eval.head_attention")
 
-STATS = ("needle", "sink", "local", "entropy", "argmax_needle", "distractor", "argmax_distractor", "copy")
+STATS = ("needle", "needle_line", "sink", "local", "entropy", "argmax_needle", "distractor", "argmax_distractor", "copy")
 NEEDLE_RE = re.compile(r"One of the special magic \w+ for (\S+) is: ([^\s.]+(?:\.\d+)?)")
 SINGLE_ANSWER_TASKS = (
     "niah_single_1", "niah_single_2", "niah_single_3",
@@ -68,6 +72,7 @@ class Probe:
     index: int
     answer_text_tokens: list[str] = field(default_factory=list)  # decoded answer tokens (whitespace check)
     distractor_mask: list[bool] = field(default_factory=list)  # per prompt token: other needles' values (RULER)
+    line_mask: list[bool] = field(default_factory=list)  # per prompt token: whole key line (passkey)
 
 
 # ----------------------------------------------------------------------------------------
@@ -88,10 +93,15 @@ class _Recorder:
         ids: torch.Tensor | None = None,
         targets: torch.Tensor | None = None,
         content: torch.Tensor | None = None,
+        line: torch.Tensor | None = None,
+        row_layers: tuple[int, ...] = (),
     ):
         self.rows = rows                  # (R,) query indices
         self.needle = needle              # (T,) bool
         self.distractor = distractor if distractor is not None else torch.zeros_like(needle)
+        self.line = line if line is not None else torch.zeros_like(needle)
+        self.row_layers = set(row_layers)
+        self.row_stats: dict[int, dict[str, torch.Tensor]] = {}  # layer -> stat -> (H, R)
         self.ids = ids                    # (T,) token ids (for the copy score)
         self.targets = targets            # (R,) token each row predicts
         self.content = content            # (R,) bool: row predicts a non-whitespace token
@@ -120,20 +130,31 @@ class _Recorder:
             self.probs[layer] = p.cpu()
         needle = self.needle.to(q.device)
         distractor = self.distractor.to(q.device)
+        line = self.line.to(q.device)
         sink = keys < self.sink_tokens
         local = (keys[None, :] <= self.rows[:, None]) & (keys[None, :] > self.rows[:, None] - self.local_tokens)
         ent = -(p * torch.log(p.clamp_min(1e-30))).sum(-1)       # (H, R)
         top = p.argmax(-1)                                       # (H, R)
+        needle_rows = (p * needle).sum(-1)                      # (H, R)
+        distractor_rows = (p * distractor).sum(-1)
         self.stats[layer] = {
-            "needle": (p * needle).sum(-1).mean(-1).cpu(),
+            "needle": needle_rows.mean(-1).cpu(),
+            "needle_line": (p * line).sum(-1).mean(-1).cpu(),
             "sink": (p * sink).sum(-1).mean(-1).cpu(),
             "local": (p * local[None]).sum(-1).mean(-1).cpu(),
             "entropy": ent.mean(-1).cpu(),
             "argmax_needle": needle[top].float().mean(-1).cpu(),
-            "distractor": (p * distractor).sum(-1).mean(-1).cpu(),
+            "distractor": distractor_rows.mean(-1).cpu(),
             "argmax_distractor": distractor[top].float().mean(-1).cpu(),
             "copy": self._copy(top, needle),
         }
+        if layer in self.row_layers:
+            self.row_stats[layer] = {
+                "needle": needle_rows.cpu(),
+                "distractor": distractor_rows.cpu(),
+                "argmax_needle": needle[top].float().cpu(),
+                "argmax_distractor": distractor[top].float().cpu(),
+            }
 
     def _copy(self, top: torch.Tensor, needle: torch.Tensor) -> torch.Tensor:
         """Retrieval-head copy score (Wu et al. 2024), teacher forced: share of content answer rows whose
@@ -193,7 +214,8 @@ def _base(model):
 
 @torch.no_grad()
 def probe_heads(
-    model, probe: Probe, *, sink_tokens: int = 4, local_tokens: int = 64, keep_probs: bool = False
+    model, probe: Probe, *, sink_tokens: int = 4, local_tokens: int = 64, keep_probs: bool = False,
+    row_layers: tuple[int, ...] = (),
 ) -> dict[str, Any]:
     """One teacher-forced forward pass; per-head stats (L x H lists) + gold-answer likelihood."""
     base = _base(model)
@@ -204,6 +226,7 @@ def probe_heads(
     needle = torch.tensor(probe.needle_mask + [False] * len(probe.answer_ids), device=device)
     pad = [False] * len(probe.answer_ids)
     distractor = torch.tensor((probe.distractor_mask or [False] * P) + pad, device=device)
+    line = torch.tensor((probe.line_mask or [False] * P) + pad, device=device)
     content = torch.tensor(
         [bool(t.strip()) for t in probe.answer_text_tokens] if probe.answer_text_tokens else [True] * len(probe.answer_ids),
         device=device,
@@ -211,6 +234,7 @@ def probe_heads(
     rec = _Recorder(
         rows, needle, sink_tokens, local_tokens, distractor=distractor,
         ids=torch.tensor(ids, device=device), targets=torch.tensor(probe.answer_ids, device=device), content=content,
+        line=line, row_layers=row_layers,
     )
     rec.keep_probs = keep_probs
     x = torch.tensor([ids], device=device)
@@ -240,6 +264,15 @@ def probe_heads(
         "gold_token_logprobs": tok_lp.tolist(),
         "heads": {s: [rec.stats[layer][s].tolist() for layer in range(n_layers)] for s in STATS},
     }
+    if rec.row_stats:
+        layers = sorted(rec.row_stats)
+        out["rows"] = {
+            "layers": layers,
+            "tokens": list(probe.answer_text_tokens),   # row r predicts answer token r
+            "content": content.tolist(),
+            **{st: [[[round(float(x), 4) for x in h] for h in rec.row_stats[layer][st].tolist()] for layer in layers]
+               for st in ("needle", "distractor", "argmax_needle", "argmax_distractor")},
+        }
     if keep_probs:
         out["_probs"] = rec.probs
     return out
@@ -256,23 +289,48 @@ def _find_sub(seq: list[int], sub: list[int]) -> int:
     return -1
 
 
-def passkey_probes(tokenizer, lengths: tuple[int, ...], depths: tuple[float, ...], n_per_cell: int, seed: int) -> list[Probe]:
-    """v2 passkey prompts; the needle is the whole key line (as built by `_standard_prompts`)."""
+def key_digit_mask(tokenizer, line: str, key: str) -> list[bool]:
+    """Per token of `line` (tokenized without special tokens): whether it covers a character of
+    any occurrence of `key`. The v2 key line holds the key twice ("... is K. ... K is ...")."""
+    enc = tokenizer(line, add_special_tokens=False, return_offsets_mapping=True)
+    spans, start = [], line.find(key)
+    while start >= 0:
+        spans.append((start, start + len(key)))
+        start = line.find(key, start + 1)
+    return [b > a and any(a < e and b > s for s, e in spans) for a, b in enc["offset_mapping"]]
+
+
+def passkey_probes(
+    tokenizer, lengths: tuple[int, ...], depths: tuple[float, ...], n_per_cell: int, seed: int,
+    *, paired: bool = False,
+) -> list[Probe]:
+    """v2 passkey prompts. The needle is the key's digit tokens (both occurrences in the key line);
+    `line_mask` keeps the whole key line. `paired` = per-length key streams (see
+    `generate_passkey_prompts(per_length_seed=...)`), so runs with different `lengths` share prompts."""
     from posext.eval.passkey import STANDARD_KEY, generate_passkey_prompts
 
     probes = []
     for i, p in enumerate(generate_passkey_prompts(
-        tokenizer, lengths=lengths, depths=depths, n_per_cell=n_per_cell, seed=seed, prompt_version="v2"
+        tokenizer, lengths=lengths, depths=depths, n_per_cell=n_per_cell, seed=seed, prompt_version="v2",
+        per_length_seed=paired,
     )):
-        key_ids = tokenizer("\n" + STANDARD_KEY.format(key=p.key) + "\n", add_special_tokens=False)["input_ids"]
+        line = "\n" + STANDARD_KEY.format(key=p.key) + "\n"
+        key_ids = tokenizer(line, add_special_tokens=False)["input_ids"]
         start = _find_sub(p.input_ids, key_ids)
         if start < 0:
             raise RuntimeError("key line not found in passkey prompt")
-        mask = [start <= j < start + len(key_ids) for j in range(len(p.input_ids))]
+        digits = key_digit_mask(tokenizer, line, p.key)
+        if not any(digits):
+            raise RuntimeError(f"key {p.key} not found in its key line")
+        T = len(p.input_ids)
+        line_mask = [start <= j < start + len(key_ids) for j in range(T)]
+        mask = [False] * T
+        for j, d in enumerate(digits):
+            mask[start + j] = d
         answer = tokenizer(" " + p.key, add_special_tokens=False)["input_ids"]
-        centre = (start + len(key_ids) / 2) / len(p.input_ids)
+        centre = (start + len(key_ids) / 2) / T
         probes.append(Probe("passkey", p.length, centre, list(p.input_ids), answer, mask, p.key, i,
-                            [tokenizer.decode([t]) for t in answer]))
+                            [tokenizer.decode([t]) for t in answer], line_mask=line_mask))
     return probes
 
 
@@ -334,6 +392,30 @@ def parse_heads(spec: str) -> list[tuple[int, int]]:
     return out
 
 
+def random_like_heads(
+    reference: list[tuple[int, int]], n_heads: int, seed: int, exclude: list[tuple[int, int]] | None = None
+) -> list[tuple[int, int]]:
+    """Random heads with the same number per layer as `reference`, none of them in `exclude`
+    (default: `reference` itself). The matched control for a knock-out of `reference`."""
+    excluded = set(reference if exclude is None else exclude)
+    counts: dict[int, int] = {}
+    for layer, _ in reference:
+        counts[layer] = counts.get(layer, 0) + 1
+    gen = torch.Generator().manual_seed(seed)
+    out = []
+    for layer in sorted(counts):
+        pool = [h for h in range(n_heads) if (layer, h) not in excluded]
+        if len(pool) < counts[layer]:
+            raise ValueError(f"layer {layer}: {counts[layer]} random heads asked, only {len(pool)} not excluded")
+        pick = torch.randperm(len(pool), generator=gen)[: counts[layer]]
+        out += [(layer, pool[i]) for i in sorted(pick.tolist())]
+    return out
+
+
+def format_heads(heads: list[tuple[int, int]]) -> str:
+    return ",".join(f"L{layer}H{head}" for layer, head in heads)
+
+
 def knockout_heads(model, heads: list[tuple[int, int]]) -> list[Any]:
     """Zero the chosen heads' outputs (their slice of o_proj's input). Returns the hook handles."""
     base = _base(model)
@@ -384,7 +466,13 @@ def reset_positional_layers(model, layers: list[int]) -> None:
 
 def run(args: argparse.Namespace) -> dict[str, Any]:
     model = load_eval_model(args)
+    if args.knockout and args.knockout_random_like:
+        raise ValueError("--knockout and --knockout-random-like are exclusive")
     knocked = parse_heads(args.knockout) if args.knockout else []
+    if args.knockout_random_like:
+        n_heads = _base(model).config.num_attention_heads
+        knocked = random_like_heads(parse_heads(args.knockout_random_like), n_heads, args.knockout_seed)
+        args.knockout = format_heads(knocked)
     if knocked:
         knockout_heads(model, knocked)
         logger.info("knocked out %s", args.knockout)
@@ -397,16 +485,18 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     tok = AutoTokenizer.from_pretrained(args.model)
     lengths = tuple(args.lengths)
     if args.task == "passkey":
-        probes = passkey_probes(tok, lengths, tuple(args.depths), args.n_per_cell, args.seed)
+        probes = passkey_probes(tok, lengths, tuple(args.depths), args.n_per_cell, args.seed, paired=args.paired_seeds)
     else:
         tasks = SINGLE_ANSWER_TASKS if args.task == "ruler" else tuple(args.task.split(","))
         probes = ruler_probes(tok, tasks, lengths, args.n, args.split)
     logger.info("%d probes", len(probes))
+    row_layers = tuple(args.row_layers) if args.row_stats else ()
     samples = []
     for i, p in enumerate(probes):
         gen = greedy_generate(model, p.prompt_ids, max_new_tokens=args.max_new_tokens, pad_token_id=tok.eos_token_id)
         text = tok.decode(gen, skip_special_tokens=True)
-        stats = probe_heads(model, p, sink_tokens=args.sink_tokens, local_tokens=args.local_tokens)
+        stats = probe_heads(model, p, sink_tokens=args.sink_tokens, local_tokens=args.local_tokens,
+                            row_layers=row_layers)
         samples.append({
             "task": p.task, "length": p.length, "depth": p.depth, "index": p.index,
             "prompt_tokens": len(p.prompt_ids), "needle_tokens": sum(p.needle_mask),
@@ -418,6 +508,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     return {
         "model": model_source(args),
         "knockout": args.knockout,
+        "knockout_random_like": args.knockout_random_like,
+        "knockout_seed": args.knockout_seed if args.knockout_random_like else None,
+        "paired_seeds": args.paired_seeds,
+        "row_layers": list(row_layers),
         "reset_pos_layers": args.reset_pos_layers,
         "task": args.task,
         "split": args.split,
@@ -492,6 +586,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     r.add_argument("--sink-tokens", type=int, default=4)
     r.add_argument("--local-tokens", type=int, default=64)
     r.add_argument("--knockout", default="", help="heads to silence, e.g. L12H4,L11H2")
+    r.add_argument("--knockout-random-like", default="",
+                   help="silence random heads, same count per layer as this list and none of its heads "
+                        "(matched control for --knockout of the same list)")
+    r.add_argument("--knockout-seed", type=int, default=0, help="draw for --knockout-random-like")
+    r.add_argument("--paired-seeds", action="store_true",
+                   help="passkey: one key stream per length, so runs with different --lengths share prompts")
+    r.add_argument("--row-stats", action="store_true", help="also store needle/distractor stats per answer row")
+    r.add_argument("--row-layers", type=int, nargs="+", default=list(range(8, 16)),
+                   help="layers kept for --row-stats")
     r.add_argument("--reset-pos-layers", default="",
                    help="layers whose positional params go back to init (YaRN for YaRN-init runs), e.g. 11,12,13")
     r.add_argument("--out", type=Path, required=True)
