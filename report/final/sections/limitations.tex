@@ -1,8 +1,20 @@
 % !TEX root = ../main.tex
-% NEW. Does not count toward the page limit.
+% Does not count toward the page limit.
 
 \section*{Limitations}
 
-\todo{Optional but appreciated, and not counted. One 1B model; few seeds; synthetic retrieval only; trained on books only; start and learning rate changed together; depth cells of about 50 prompts; no saving in training time; AdaRoPE fails passkey at 16k; one seed for the frequency-only and temperature-only controls and for the failed DaRoPE versions; uneven learning-rate grids; a constant temperature ($\gamma = 0$) was not tested.}
+\paragraph{Scope.}
+We study one 1B-parameter model, one extension (4k to 16k), and training text from books only. Our results may not hold for larger models, longer contexts, or other data.
 
-\todo{our tests are retrieval but we do not simulate tasks in long context, could be good future work}
+\paragraph{Evaluation.}
+Our long-context tests are synthetic retrieval and perplexity. We do not test tasks that require using a long input, such as summarization, multi-hop question answering, or reasoning over a document. High RULER accuracy therefore does not show that the model uses its full context well.
+
+\paragraph{Reliability.}
+AdaRoPE fails passkey at 16k on every seed, and we do not know why. Until this is understood, its RULER gains should not be taken as reliable retrieval in general.
+\todo{If the attention analysis of the passkey failure is completed: supplement, edit, or remove this paragraph with its findings (``we do not know why'' may no longer hold).}
+
+\paragraph{Comparison.}
+Every method trains for only 500 steps on about 8M tokens, and more training could favor the methods with more parameters. The learning-rate grids are small and differ in size. Main results use three seeds, but the frequency-only and temperature-only controls and the failed DaRoPE versions use one.
+
+\paragraph{Efficiency.}
+AdaRoPE trains and stores far fewer parameters, but it does not train faster: gradients still pass through the whole model, so every method takes about the same time.
