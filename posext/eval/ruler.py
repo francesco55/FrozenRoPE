@@ -732,7 +732,14 @@ def _lengths(s: str) -> tuple[int, ...]:
 def _tag(args: argparse.Namespace) -> str:
     if args.tag:
         return args.tag
-    return args.run.name if args.run else args.pos_mode
+    from posext.eval.common import reset_spec
+
+    tag = args.run.name if args.run else args.pos_mode
+    spec = reset_spec(args)
+    if spec is not None:  # never share a prediction dir with the trained (un-reset) model
+        part = lambda v: "all" if v == "all" else "-".join(map(str, v))
+        tag += f"__reset_{part(spec['params'])}_L{part(spec['layers'])}"
+    return tag
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:

@@ -344,3 +344,35 @@ def load_trained(
 
     load_lora(model, run_dir)
     return model
+
+
+@torch.no_grad()
+def reset_positional(model, layers: list[int] | None = None, params: list[str] | None = None) -> None:
+    """Put some learned positional parameters back to their initial values, in place.
+
+    For a run trained from `init_from_yarn` the initial values are YaRN's (frequencies + attention
+    scaling), so with every parameter and layer reset the model is `yarn` mode exactly (fp32).
+    `layers` = layer indices (None = all); `params` = parameter names, e.g. ["tau", "gamma"]
+    (temperature only) or ["a"] (frequencies only); None = all. Only per-layer parameters
+    (first dim = n_layers) can be reset by layer. Accepts a peft-wrapped model (RQ4 LoRA runs).
+    """
+    base = model.get_base_model() if hasattr(model, "get_base_model") else model
+    pe = base.model.posext
+    names = dict(pe.named_parameters())
+    if params is not None:
+        unknown = sorted(set(params) - set(names))
+        if unknown:
+            raise ValueError(f"no positional parameter(s) {unknown}; this run has {sorted(names)}")
+    saved = {k: v.detach().clone() for k, v in names.items()}
+    pe.reset_parameters()
+    fresh = {k: v.detach().clone() for k, v in pe.named_parameters()}
+    for k, v in pe.named_parameters():
+        v.copy_(saved[k])
+    layers = list(range(pe.n_layers)) if layers is None else layers
+    for k, v in pe.named_parameters():
+        if params is not None and k not in params:
+            continue
+        if v.shape[0] != pe.n_layers:
+            raise ValueError(f"posext.{k} is not per layer (shape {tuple(v.shape)}); cannot reset by layer")
+        for layer in layers:
+            v[layer] = fresh[k][layer]

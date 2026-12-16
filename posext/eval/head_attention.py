@@ -47,6 +47,7 @@ from transformers import AutoTokenizer
 from transformers.modeling_utils import ALL_ATTENTION_FUNCTIONS
 
 from posext.eval.common import add_model_args, greedy_generate, load_eval_model, model_source
+from posext.models.build import reset_positional
 
 logger = logging.getLogger("posext.eval.head_attention")
 
@@ -438,34 +439,9 @@ def knockout_heads(model, heads: list[tuple[int, int]]) -> list[Any]:
     return handles
 
 
-@torch.no_grad()
 def reset_positional_layers(model, layers: list[int], params: list[str] | None = None) -> None:
-    """Put the chosen layers' learned positional parameters back to their initial values.
-
-    For a run trained from `init_from_yarn` that is YaRN (frequencies + attention scaling), so
-    those layers behave exactly like `yarn` mode while the other layers keep what was learned.
-    Only per-layer/per-head parameters can be reset per layer. `params` limits the reset to some
-    parameters, e.g. ["tau", "gamma"] (temperature only) or ["a"] (frequencies only); None = all.
-    """
-    pe = _base(model).model.posext
-    fresh = {k: v.detach().clone() for k, v in pe.named_parameters()}
-    saved = {k: v.detach().clone() for k, v in pe.named_parameters()}
-    pe.reset_parameters()
-    for k, v in pe.named_parameters():
-        fresh[k] = v.detach().clone()
-        v.copy_(saved[k])
-    names = dict(pe.named_parameters())
-    if params is not None:
-        unknown = sorted(set(params) - set(names))
-        if unknown:
-            raise ValueError(f"no positional parameter(s) {unknown}; this run has {sorted(names)}")
-    for k, v in names.items():
-        if params is not None and k not in params:
-            continue
-        if v.shape[0] != pe.n_layers:
-            raise ValueError(f"posext.{k} is not per layer (shape {tuple(v.shape)}); cannot reset by layer")
-        for layer in layers:
-            v[layer] = fresh[k][layer]
+    """Kept for callers of the earlier name; see `posext.models.build.reset_positional`."""
+    reset_positional(model, layers, params)
 
 
 # ----------------------------------------------------------------------------------------
@@ -484,14 +460,6 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     if knocked:
         knockout_heads(model, knocked)
         logger.info("knocked out %s", args.knockout)
-    reset = [int(x) for x in args.reset_pos_layers.split(",")] if args.reset_pos_layers else []
-    params = [x.strip() for x in args.reset_pos_params.split(",") if x.strip()] or None
-    if params and not reset:
-        reset = list(range(_base(model).config.num_hidden_layers))  # params without layers: every layer
-        args.reset_pos_layers = ",".join(map(str, reset))
-    if reset:
-        reset_positional_layers(model, reset, params)
-        logger.info("positional parameters %s of layers %s reset to init", params or "all", reset)
     if args.run is None and args.attn != "sdpa":
         logger.warning("attn=%s", args.attn)
     tok = AutoTokenizer.from_pretrained(args.model)
@@ -608,11 +576,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     r.add_argument("--row-stats", action="store_true", help="also store needle/distractor stats per answer row")
     r.add_argument("--row-layers", type=int, nargs="+", default=list(range(8, 16)),
                    help="layers kept for --row-stats")
-    r.add_argument("--reset-pos-layers", default="",
-                   help="layers whose positional params go back to init (YaRN for YaRN-init runs), e.g. 11,12,13")
-    r.add_argument("--reset-pos-params", default="",
-                   help="reset only these positional params, e.g. tau,gamma (temperature) or a (frequencies); "
-                        "all layers unless --reset-pos-layers is given")
     r.add_argument("--out", type=Path, required=True)
     s = sub.add_parser("summarize")
     s.add_argument("files", type=Path, nargs="+")

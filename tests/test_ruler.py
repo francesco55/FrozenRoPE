@@ -572,3 +572,50 @@ def test_model_fingerprint_hashes_rq4_weights(tmp_path: Path) -> None:
     (run / "snapshots" / "step_1").mkdir(parents=True)
     (run / "snapshots" / "step_1" / "lora.safetensors").write_bytes(b"x")  # not the run's own weights
     assert common.model_fingerprint(args) == pos_only
+
+
+def test_reset_flags_change_fingerprint_source_and_tag(tmp_path: Path) -> None:
+    """--reset-pos-*: a reset model never shares RULER predictions, tag or source with the trained run."""
+    from posext.models.build import save_positional
+
+    run = tmp_path / "myrun"
+    save_positional(_trained_like(IDENTITY_CONFIGS["learned_freq-head"]), run)
+    plain = ruler.parse_args(["run", "--run", str(run)])
+    reset = ruler.parse_args(["run", "--run", str(run), "--reset-pos-params", "a", "--reset-pos-layers", "8,9"])
+    assert common.reset_spec(plain) is None
+    assert common.reset_spec(reset) == {"params": ["a"], "layers": [8, 9]}
+    fp, fr = common.model_fingerprint(plain), common.model_fingerprint(reset)
+    assert "reset_pos" not in fp and fr["reset_pos"] == {"params": ["a"], "layers": [8, 9]}
+    assert fr["sha256"] == fp["sha256"]
+    assert common.model_source(plain) == str(run)
+    assert common.model_source(reset) == {"run": str(run), "reset_pos": {"params": ["a"], "layers": [8, 9]}}
+    assert ruler._tag(plain) == "myrun" and ruler._tag(reset) == "myrun__reset_a_L8-9"
+    only_params = ruler.parse_args(["run", "--run", str(run), "--reset-pos-params", "tau,gamma"])
+    assert common.reset_spec(only_params) == {"params": ["tau", "gamma"], "layers": "all"}
+
+
+def test_load_eval_model_applies_reset(tmp_path: Path, monkeypatch) -> None:
+    """load_eval_model resets the chosen params of the loaded run (here: all of `a`, layer 1 only)."""
+    import torch
+
+    from posext.models.build import save_positional
+
+    model = _trained_like(IDENTITY_CONFIGS["learned_freq-head"])
+    trained_a = model.model.posext.a.detach().clone()
+    run = tmp_path / "run"
+    save_positional(model, run)
+    monkeypatch.setattr(common, "load_trained", lambda *a, **k: _clone(model))
+    args = ruler.parse_args(["run", "--run", str(run), "--device", "cpu", "--reset-pos-params", "a",
+                             "--reset-pos-layers", "1"])
+    loaded = common.load_eval_model(args)
+    a = loaded.model.posext.a
+    assert torch.equal(a[1], torch.zeros_like(a[1]))           # init (no YaRN init) is a = 0
+    assert torch.equal(a[0], trained_a[0]) and not torch.equal(trained_a[1], torch.zeros_like(a[1]))
+    with pytest.raises(ValueError, match="trained run"):
+        common.load_eval_model(ruler.parse_args(["run", "--pos-mode", "yarn", "--reset-pos-params", "a"]))
+
+
+def _clone(model):
+    import copy
+
+    return copy.deepcopy(model)

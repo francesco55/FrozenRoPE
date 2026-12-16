@@ -26,7 +26,13 @@ from typing import Any
 import torch
 from transformers import AutoTokenizer
 
-from posext.eval.common import add_model_args, greedy_generate, load_eval_model
+from posext.eval.common import (
+    add_model_args,
+    greedy_generate,
+    load_eval_model,
+    model_source,
+    reset_spec,
+)
 
 logger = logging.getLogger("posext.eval.passkey")
 
@@ -258,7 +264,7 @@ def main(argv: list[str] | None = None) -> None:
         seed=args.seed,
         prompt_version=args.prompt,
     )
-    results["source"] = str(args.run) if args.run else {"pos_mode": args.pos_mode}
+    results["source"] = model_source(args) if reset_spec(args) else (str(args.run) if args.run else {"pos_mode": args.pos_mode})
     # Details are large; keep them only in the file.
     summary = {k: v for k, v in results.items() if k != "details"}
     print(json.dumps(summary, indent=2))
