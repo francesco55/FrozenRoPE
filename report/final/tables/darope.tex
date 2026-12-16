@@ -1,0 +1,22 @@
+% !TEX root = ../main.tex
+% Source: test_{ppl,ruler}_*.json of d1214_darope_init, d1214_darope_4L, d1214_darope_temp_4L (selected lr 3e-4).
+
+\begin{table}[!htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}l rrr rrr@{}}
+\toprule
+& \multicolumn{3}{c}{RULER (\%) $\uparrow$} & \multicolumn{3}{c}{Perplexity $\downarrow$} \\
+\cmidrule(lr){2-4}\cmidrule(l){5-7}
+Model & 4k & 8k & 16k & 4k & 8k & 16k \\
+\midrule
+Base model                  & 72.8 & 0.0 & 0.0 & 13.4 & 109.3 & 425.2 \\
+DaRoPE ($L$), untrained     & 72.7 & 0.0 & 0.0 & 13.4 & 58.9 & 188.6 \\
+DaRoPE ($4L$)               & 0.3 & 0.0 & 0.0 & 28.5 & 35.2 & 61.5 \\
+DaRoPE ($4L$) + temp.       & 1.4 & 0.0 & 0.0 & 33.4 & 40.2 & 64.7 \\
+\bottomrule
+\end{tabular}
+\caption{DaRoPE test results, one seed. $L$ or $4L$ is the length of the learned coordinate; with $L$, all slow-band positions beyond 4k coincide before training.}
+\label{tab:darope}
+\end{table}

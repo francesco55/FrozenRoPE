@@ -11,10 +11,11 @@ import json
 import logging
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any
 
 import torch
 from safetensors.torch import load_file, save_file
+
+from posext.models.build import share_with_group
 
 logger = logging.getLogger(__name__)
 
@@ -130,6 +131,7 @@ def save_lora(model: torch.nn.Module, out_dir: str | Path, settings: LoraSetting
         raise RuntimeError("lora.enabled but no LoRA parameters found on the model")
     tensors = {k: v.detach().to("cpu").contiguous() for k, v in state.items()}
     save_file(tensors, out / LORA_WEIGHTS)
+    share_with_group(out / LORA_WEIGHTS)
     (out / LORA_CONFIG).write_text(json.dumps(asdict(settings), indent=2))
     return out
 
@@ -153,11 +155,3 @@ def load_lora(model: torch.nn.Module, run_dir: str | Path) -> torch.nn.Module:
     load_lora_weights(model, run_dir)
     logger.info("Loaded LoRA adapters from %s", run_dir)
     return model
-
-
-def run_rq4(*_args, **_kwargs):  # noqa: ANN001, ANN002
-    """Use `posext.train` with configs under `configs/rq4/` (LoRA or `train.full_ft`)."""
-    raise NotImplementedError(
-        "RQ4 runs through posext.train with configs/rq4/*.yaml "
-        "(lora.enabled: true, or train.full_ft: true)."
-    )

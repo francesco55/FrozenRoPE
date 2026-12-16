@@ -1,0 +1,12 @@
+% !TEX root = ../../main.tex
+% The caveats here can move to sections/limitations.tex, which does not count toward the page limit.
+
+\subsection{Summary}
+\label{sec:results-summary}
+
+\paragraph{Summary and caveats.}
+Our best model, per head and started from YaRN, meets the success criterion on perplexity and RULER. The results suggest selecting models by retrieval rather than perplexity, and not learning the temperature from short text alone. Two attributions remain open: gains over training-free tuned YaRN credit training as much as the parameterization (an ablation learning only the temperature on YaRN frequencies is next), and the YaRN start's gain may come from its temperature initialization rather than its frequencies. Each configuration was run with one seed, many perplexity gaps are only 1--2 points, each test length uses few books, and learning rates were selected on validation perplexity only.
+
+\outdated{Rewrite around the poster's takeaways: (1) models lose the middle even at 4k; (2) AdaRoPE comes close to LoRA with far fewer parameters; (3) tuned YaRN loses short context and misses the middle more.}
+
+\outdated{Selection by perplexity, the two ``open attributions'' and ``is next'': selection changed, and the temperature-only ablation was not run. Move what remains to Limitations.}

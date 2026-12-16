@@ -1,0 +1,21 @@
+% !TEX root = ../main.tex
+% Source: test_shortctx_*.json (acc_norm) of rq1_none, rq1_yarn_tuned, d1214_lora_qk_yarn_s1 (seed 1).
+
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}l rrrr@{}}
+\toprule
+Method & MMLU & HellaSwag & ARC-E & PIQA \\
+\midrule
+Base model  & 40.1 & 68.4 & 73.6 & 76.0 \\
+YaRN, tuned & 39.2 & 69.1 & 71.6 & 75.7 \\
+AdaRoPE     & \multicolumn{4}{c}{\todo{rerun}} \\
+LoRA Q/K    & 39.6 & 68.7 & 70.0 & 75.7 \\
+LoRA        & \multicolumn{4}{c}{\todo{queued}} \\
+\bottomrule
+\end{tabular}
+\caption{Short-context accuracy (\%), one seed per method. Standard errors are about 0.4 (MMLU), 0.5 (HellaSwag), 0.9 (ARC-Easy) and 1.0 (PIQA).}
+\label{tab:short}
+\end{table}

@@ -1,0 +1,28 @@
+% !TEX root = ../main.tex
+% Source: test_ruler_*.json, same sweeps as tables/main_results.tex. AdaRoPE and LoRA Q/K: mean of three seeds; LoRA: one seed.
+
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}l rrrr@{}}
+\toprule
+Task & YaRN & AdaRoPE & LoRA Q/K & LoRA \\
+\midrule
+single\_1 & 50.2 & 97.0 & 97.4 & 99.8 \\
+single\_2 & 58.4 & 98.9 & 99.1 & 100.0 \\
+single\_3 & 11.6 & 94.2 & 92.3 & 97.8 \\
+\midrule
+multikey\_1 & 29.8 & 63.5 & 72.6 & 72.2 \\
+multikey\_2 & 0.4 & 0.5 & 13.4 & 24.0 \\
+multikey\_3 & 0.0 & 0.1 & 1.0 & 1.4 \\
+\midrule
+multivalue & 19.2 & 51.2 & 49.2 & 51.0 \\
+multiquery & 21.7 & 50.5 & 57.3 & 59.2 \\
+\midrule
+Mean & 23.9 & 57.0 & 60.3 & 63.2 \\
+\bottomrule
+\end{tabular}
+\caption{RULER accuracy (\%) at 16k by task. AdaRoPE and LoRA Q/K: mean over three seeds. All lengths are in Table~\ref{tab:per-task-full}.}
+\label{tab:per-task}
+\end{table}

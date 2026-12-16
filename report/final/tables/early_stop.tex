@@ -1,0 +1,27 @@
+% !TEX root = ../main.tex
+% Source: val_history.jsonl and test_*.json. Final: xpt3_pos_only, d1214_pos_only_s{1,2}. Step 100: xpt3_pos_only_snap_lr3e-3_s100;
+% seeds 1-2 from scripts/scc/queue_snapshot_test.py. (Seed 0 at lr 1e-3, step 200: passkey 79, RULER 71.3 / 62.5 / 55.4, PPL 12.8.)
+
+\begin{table}[!htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}ll rr rrr r@{}}
+\toprule
+& & \multicolumn{2}{c}{Passkey, 16k} & \multicolumn{3}{c}{RULER} & PPL \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-7}\cmidrule(l){8-8}
+Seed & Step & Val & Test & 4k & 8k & 16k & 16k \\
+\midrule
+\multicolumn{2}{@{}l}{YaRN, tuned} & -- & 77 & 46.0 & 35.0 & 23.9 & 17.3 \\
+\midrule
+0 & 100 & 80 & 78 & 72.4 & 63.9 & 56.1 & 12.7 \\
+  & 500 & 5  & 6  & 75.1 & 66.0 & 57.4 & 12.4 \\
+1 & 100 & 27 & \multicolumn{5}{c}{\todo{to run}} \\
+  & 500 & 0  & 1  & 75.7 & 67.0 & 57.1 & 12.4 \\
+2 & 100 & 77 & \multicolumn{5}{c}{\todo{to run}} \\
+  & 500 & 0  & 1  & 73.8 & 65.9 & 56.4 & 12.4 \\
+\bottomrule
+\end{tabular}
+\caption{AdaRoPE after 100 steps and at the end of training (500 steps). Passkey and RULER in \%; validation passkey uses 100 prompts, test passkey 500.}
+\label{tab:early-stop}
+\end{table}

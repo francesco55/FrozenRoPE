@@ -1,0 +1,48 @@
+# RQ3: DaRoPE (no temperature) with a PI prior (2026-12-15). The coordinate is bounded at native
+# L = 4096 as in the paper, so slow-band angles stay in the pretrained range at any length, but
+# the positional prior spans 4L: at init c = (m + 0.5) / 4 (Position Interpolation x4 on slow
+# bands, fast bands stock). Replaces the 4L arms, which cannot interpolate (see
+# Documentation/next_steps_plan.md step 1). Swept arm. 524,544 params (w, alpha).
+name: rq3_darope_pi
+seed: 0
+model: allenai/OLMo-2-0425-1B
+dtype: bfloat16
+attn_implementation: sdpa
+pos:
+  mode: darope
+  darope:
+    length: 4096          # coordinate bounded in the native (trained) range, as in the paper
+    prior_length: 16384   # prior over 4L: init c = (m + 0.5) / 4, PI x4 on slow bands only
+data:
+  regime: long
+  split: train
+  seq_len: 16384
+  target_len: 16384
+  max_sequences: 500
+  max_chunks_per_book: 1
+  num_workers: 0
+train:
+  steps: 500
+  batch_size: 1
+  lr: 3.0e-4  # swept 1e-4 / 3e-4 / 1e-3 (scripts/scc/queue_experiment_plan.sh); 4L runs: >= 1e-3 scrambles positions
+  weight_decay: 0.0
+  grad_clip: 1.0
+  clip_freq: 1.0
+  clip_temp: 1.0
+  logit_chunk_size: 2048
+  log_every: 10
+  save_every: 100
+lora:
+  enabled: false
+val:
+  every: 100
+  ppl_lengths: [4096, 16384]
+  ppl_max_sequences: 8
+  passkey_lengths: [16384]
+  passkey_depths: [0.0, 0.25, 0.5, 0.75, 1.0]
+  passkey_n_per_cell: 6
+output_dir: outputs/rq3_darope_pi
+wandb:
+  enabled: false
+  project: frozenrope
+  run_name: rq3_darope_pi

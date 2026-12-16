@@ -1,0 +1,28 @@
+% !TEX root = ../main.tex
+% Source: results/sweeps/<sweep>/test_{ppl,ruler}_*.json. Seed 0: xp_base_none, xp_base_yarn_tuned, xpt3_pos_only,
+% xp_lora_{qk,all}_yarn; seeds 1-2: d1214_{pos_only,lora_qk_yarn}_s{1,2}. DaRoPE: d1214_darope_4L. Spread = sample std.
+% Passkey is left out on purpose and reported in full in failure_modes.tex and Table tab:passkey-depth (16k: YaRN 77, AdaRoPE 2, LoRA Q/K 99, LoRA 100).
+
+\begin{table*}[t]
+\centering
+\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}l r ccc ccc@{}}
+\toprule
+& & \multicolumn{3}{c}{RULER (\%) $\uparrow$} & \multicolumn{3}{c}{Perplexity $\downarrow$} \\
+\cmidrule(lr){3-5}\cmidrule(l){6-8}
+Method & Trained & 4k & 8k & 16k & 4k & 8k & 16k \\
+\midrule
+Base model          & 0     & 72.8 & 0.0 & 0.0 & 13.4 & 109.3 & 425.2 \\
+YaRN, tuned         & 0     & 46.0 & 35.0 & 23.9 & 16.1 & 17.3 & 17.3 \\
+\midrule
+AdaRoPE             & 16.9K & 74.9 $\pm$ 1.0 & 66.3 $\pm$ 0.6 & 57.0 $\pm$ 0.5 & 13.8 & 13.4 & 12.4 \\
+DaRoPE ($4L$)$^\dagger$ & 525K & 0.3 & 0.0 & 0.0 & 28.5 & 35.2 & 61.5 \\
+LoRA Q/K            & 1.05M & 75.6 $\pm$ 1.0 & 67.6 $\pm$ 0.9 & 60.3 $\pm$ 0.8 & 13.5 & 13.2 & 12.2 \\
+LoRA$^\dagger$      & 6.03M & \textbf{77.9} & \textbf{70.7} & \textbf{63.2} & \textbf{13.4} & \textbf{13.1} & \textbf{12.1} \\
+Full fine-tuning    & 1.48B & \multicolumn{6}{c}{\todo{rerun in progress}} \\
+\bottomrule
+\end{tabular}
+\caption{Test results. RULER: mean over the eight NIAH tasks, 500 prompts each. Trained methods show the mean over three seeds, with the standard deviation for RULER (perplexity varies by at most 0.01); $^\dagger$ marks a single seed. Bold: best trained method.}
+\label{tab:main}
+\end{table*}

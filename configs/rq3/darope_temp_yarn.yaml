@@ -1,0 +1,58 @@
+# RQ3 (our variant): DaRoPE + AdaScale temperature on top of tuned YaRN. As darope_temp_pi, but the
+# fast bands use YaRN's fixed ramp, so the untrained model IS tuned YaRN (its baseline is
+# configs/rq1/yarn_tuned.yaml; no separate init run). darope_temp_pi starts with a 4x frequency
+# jump at the fast/slow boundary: val PPL@4k 186 untrained vs 17 here (2026-12-15).
+# Params: 524,544 + 512.
+name: rq3_darope_temp_yarn
+seed: 0
+model: allenai/OLMo-2-0425-1B
+dtype: bfloat16
+attn_implementation: sdpa
+pos:
+  mode: darope_temp
+  init_from_yarn: true  # temperature only: tau = 1/f^2, gamma = 0
+  yarn:  # tuned YaRN (configs/rq1/yarn_tuned.yaml): fast-band ramp and f^2 = 1.44
+    factor: 4.0  # = prior_length / length (checked in code)
+    beta_fast: 64.0
+    beta_slow: 2.0
+    attention_factor: 1.2
+  temp:
+    form: adascale
+    length_source: tokens
+  darope:
+    length: 4096          # coordinate bounded in the native (trained) range, as in the paper
+    prior_length: 16384   # prior over 4L: init c = (m + 0.5) / 4 on slow bands, as YaRN x4
+    fast_bands: yarn      # fixed YaRN ramp on the fast bands: no frequency jump at band 31/32
+data:
+  regime: long
+  split: train
+  seq_len: 16384
+  target_len: 16384
+  max_sequences: 500
+  max_chunks_per_book: 1
+  num_workers: 0
+train:
+  steps: 500
+  batch_size: 1
+  lr: 1.0e-4  # swept 3e-5 / 1e-4 / 3e-4 (scripts/scc/queue_experiment_plan.sh)
+  weight_decay: 0.0
+  grad_clip: 1.0
+  clip_freq: 1.0
+  clip_temp: 1.0
+  logit_chunk_size: 2048
+  log_every: 10
+  save_every: 100
+lora:
+  enabled: false
+val:
+  every: 100
+  ppl_lengths: [4096, 16384]
+  ppl_max_sequences: 8
+  passkey_lengths: [16384]
+  passkey_depths: [0.0, 0.25, 0.5, 0.75, 1.0]
+  passkey_n_per_cell: 6
+output_dir: outputs/rq3_darope_temp_yarn
+wandb:
+  enabled: false
+  project: frozenrope
+  run_name: rq3_darope_temp_yarn

@@ -1,5 +1,7 @@
 # Cost / efficiency x-axis: considerations
 
+> **Note 2026-12-14:** RQ2/PoSE was cut, and `--gpu-type L40S` pinning (below) is no longer used.
+
 > **Update 2026-12-03:** GPU-hours are not used as a figure axis after all, and jobs are no
 > longer pinned to one GPU type (any Ampere+ GPU with >= 40 GB; 48 GB for full FT). The GPU-hours
 > discussion below is kept for reference.

@@ -17,10 +17,8 @@ import torch
 from torch.utils.data import DataLoader, TensorDataset
 
 from posext.data import Collator, load_pg19_chunks
+from posext.eval.common import add_model_args, load_eval_model
 from posext.loss import chunked_lm_cross_entropy
-from posext.models import load_model, load_trained
-from posext.models.build import DEFAULT_MODEL
-from posext.models.positional import PosConfig
 
 logger = logging.getLogger("posext.eval.ppl")
 
@@ -90,46 +88,14 @@ def evaluate_ppl(
     return results
 
 
-def _load_eval_model(args: argparse.Namespace):
-    """Load from a trained run dir, or a training-free pos mode."""
-    device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
-    if args.run:
-        model = load_trained(args.run, device=device, attn_implementation=args.attn)
-    else:
-        pos = {"mode": args.pos_mode}
-        if args.pos_mode == "pi":
-            pos["pi_factor"] = args.factor
-        if args.pos_mode == "yarn":
-            pos["yarn"] = {
-                "factor": args.factor,
-                "beta_fast": args.beta_fast,
-                "beta_slow": args.beta_slow,
-                "attention_factor": args.attention_factor,
-            }
-        PosConfig.from_dict(pos)
-        model = load_model(
-            args.model, pos=pos, device=device, attn_implementation=args.attn, dtype=torch.bfloat16
-        )
-    model.eval()
-    return model
-
-
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """CLI."""
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--run", type=Path, default=None, help="Trained run dir (positional.safetensors)")
-    p.add_argument("--pos-mode", default="none", choices=["none", "pi", "yarn"])
-    p.add_argument("--model", default=DEFAULT_MODEL)
+    add_model_args(p)  # --run / --pos-mode / --model / --device / --attn / YaRN-PI settings
     p.add_argument("--split", default="test", choices=["train", "validation", "test"])
     p.add_argument("--lengths", default="4096,8192,16384")
     p.add_argument("--max-sequences", type=int, default=50)
     p.add_argument("--seed", type=int, default=0)
-    p.add_argument("--device", default=None)
-    p.add_argument("--attn", default="sdpa")
-    p.add_argument("--factor", type=float, default=4.0)
-    p.add_argument("--beta-fast", type=float, default=32.0)
-    p.add_argument("--beta-slow", type=float, default=1.0)
-    p.add_argument("--attention-factor", type=float, default=None)
     p.add_argument("--out", type=Path, default=None, help="Write JSON results here")
     return p.parse_args(argv)
 
@@ -139,7 +105,7 @@ def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     args = parse_args(argv)
     lengths = tuple(int(x) for x in args.lengths.split(",") if x)
-    model = _load_eval_model(args)
+    model = load_eval_model(args)
     results = evaluate_ppl(
         model,
         split=args.split,

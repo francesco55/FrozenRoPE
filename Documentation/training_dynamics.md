@@ -1,5 +1,7 @@
 # Training dynamics: which runs are undertrained? (2026-12-03)
 
+> **Full-FT caveat (2026-12-14):** the full-FT runs here (`xp_fft_*`, `xpt3_fft_*`) trained bf16 weights without fp32 master weights and are **invalid** (most weights never moved; CLAUDE.md step 9). Ignore the full-FT conclusions below until the `d1214_fft_yarn` rerun replaces them.
+
 Data: every training run in the shared SCC checkout,
 `/projectnb/cs599b1/projects/FrozenRoPE/FrozenRoPE/outputs/sweeps/`. That covers the RQ1 learned
 sweeps (`temp_*`), the RQ2 PoSE sweeps (`pose_pos_temp_*`, `length_source: positions`) and the

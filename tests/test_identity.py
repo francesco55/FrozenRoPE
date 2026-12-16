@@ -51,7 +51,7 @@ def test_identity_logits(stock: Olmo2ForCausalLM, name: str, positions: str) -> 
     assert max_diff(got, want) < ATOL
 
 
-@pytest.mark.parametrize("name", ["temp-adascale-tokens", "darope"])
+@pytest.mark.parametrize("name", ["temp-adascale-tokens", "darope", "darope_temp", "darope-long"])
 @pytest.mark.parametrize("length", [1, 7, NATIVE_LEN])
 @torch.no_grad()
 def test_identity_lengths(stock: Olmo2ForCausalLM, name: str, length: int) -> None:
@@ -65,13 +65,14 @@ def test_identity_lengths(stock: Olmo2ForCausalLM, name: str, length: int) -> No
 
 
 @pytest.mark.parametrize(
-    "name", [n for n in IDENTITY_CONFIGS if not n.startswith("darope")]
+    "name", [n for n in IDENTITY_CONFIGS if not n.startswith("darope") or n == "darope-long"]
 )
 @torch.no_grad()
 def test_identity_beyond_native_length(stock: Olmo2ForCausalLM, name: str) -> None:
     """Non-DaRoPE modes are the identity at any position (a = 0, lambda = 1), even > L.
 
-    DaRoPE is excluded on purpose: positions >= L saturate by design (see test_positional.py).
+    DaRoPE is excluded on purpose: positions >= L saturate by design (see test_positional.py),
+    except with a coordinate length (8L) above every position used here.
     """
     model = make_posext(IDENTITY_CONFIGS[name], stock.state_dict())
     ids = random_ids(2, 32)
@@ -88,7 +89,7 @@ def test_identity_sdpa_backend(stock: Olmo2ForCausalLM, name: str) -> None:
     assert max_diff(model(ids).logits, stock(ids).logits) < ATOL
 
 
-@pytest.mark.parametrize("name", ["none", "temp-adascale-tokens", "darope"])
+@pytest.mark.parametrize("name", ["none", "temp-adascale-tokens", "darope", "darope_temp"])
 @torch.no_grad()
 def test_identity_kv_cache_generation(stock: Olmo2ForCausalLM, name: str) -> None:
     """Greedy generation with the KV cache produces the same tokens as stock."""

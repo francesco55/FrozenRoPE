@@ -38,6 +38,9 @@ IDENTITY_CONFIGS: dict[str, dict[str, Any]] = {
     },
     "darope": {"mode": "darope", "darope": {"eps": 1e-4}},
     "darope-no-rmsnorm": {"mode": "darope", "darope": {"eps": 1e-4, "rms_norm_input": False}},
+    "darope_temp": {"mode": "darope_temp", "darope": {"eps": 1e-4}},
+    # Coordinate length 8L: identity holds up to 8L, not only up to the native L.
+    "darope-long": {"mode": "darope", "darope": {"length": 8 * NATIVE_LEN, "eps": 1e-5}},
 }
 
 

@@ -65,6 +65,7 @@ from pathlib import Path
 from typing import Any
 
 from posext.eval import ruler
+from posext.utils import read_json
 
 logger = logging.getLogger("posext.eval.ruler_depth")
 
@@ -250,7 +251,8 @@ def wilson(k: int, n: int, z: float = 1.96) -> tuple[float | None, float | None]
     return round(100 * max(centre - half, 0.0), 2), round(100 * min(centre + half, 1.0), 2)
 
 
-def _rate(k: int, n: int) -> dict[str, Any]:
+def rate(k: int, n: int) -> dict[str, Any]:
+    """k of n as a percentage with its Wilson 95% interval."""
     lo, hi = wilson(k, n)
     return {"k": k, "n": n, "pct": round(100 * k / n, 2) if n else None, "ci_low": lo, "ci_high": hi}
 
@@ -262,9 +264,9 @@ def summarize(samples: Sequence[dict[str, Any]], bins: int = DEFAULT_BINS) -> di
         b = bin_of(s["gold_depth"], bins)
         n_bin[b] += 1
         k_bin[b] += s["correct"]
-    by_bin = [_rate(k, n) for k, n in zip(k_bin, n_bin)]
+    by_bin = [rate(k, n) for k, n in zip(k_bin, n_bin)]
     accuracy = {
-        "overall": _rate(sum(k_bin), sum(n_bin)),
+        "overall": rate(sum(k_bin), sum(n_bin)),
         "n": n_bin,
         "correct": k_bin,
         "acc": [r["pct"] for r in by_bin],
@@ -292,14 +294,14 @@ def summarize(samples: Sequence[dict[str, Any]], bins: int = DEFAULT_BINS) -> di
         "kinds_pct": {k: round(100 * kinds.get(k, 0) / len(wrong), 2) if wrong else None for k in ERROR_KINDS},
         "distractor": {
             "n_wrong_with_distractors": len(wrong_d),
-            "copy_rate": _rate(n_copy, len(wrong_d)),
+            "copy_rate": rate(n_copy, len(wrong_d)),
             "source_observed": observed,
             "source_uniform_expected": [round(x, 3) for x in expected],
-            "first_bin_share": _rate(observed[0], n_copy),
+            "first_bin_share": rate(observed[0], n_copy),
             "first_bin_expected_pct": round(100 * expected[0] / n_copy, 2) if n_copy else None,
-            "last_bin_share": _rate(observed[-1], n_copy),
+            "last_bin_share": rate(observed[-1], n_copy),
             "last_bin_expected_pct": round(100 * expected[-1] / n_copy, 2) if n_copy else None,
-            "adjacent_share": _rate(sum(v for k, v in offsets.items() if abs(k) == 1), n_copy),
+            "adjacent_share": rate(sum(v for k, v in offsets.items() if abs(k) == 1), n_copy),
             "rank_offset": {str(k): offsets[k] for k in sorted(offsets)},
             "depth_offset_quartiles": (
                 [round(x, 4) for x in statistics.quantiles(d_off, n=4, method="inclusive")]
@@ -345,7 +347,7 @@ def analyze_predictions(
         per_task: dict[str, Any] = {}
         for task in tasks:
             pf = ruler._pred_file(pred_dir, length, task)
-            pmeta = ruler._read_json(ruler._meta_path(pf))
+            pmeta = read_json(ruler._meta_path(pf))
             if pmeta is None or not pf.exists():
                 missing.append(f"{task}@{length}")
                 complete = False

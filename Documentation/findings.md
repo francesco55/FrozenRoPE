@@ -1,5 +1,7 @@
 # Experiment findings (living summary)
 
+> **Outdated (frozen 2026-12-01).** Not updated since: no xp/xpt3 results, tuned-init reruns, DaRoPE or the full-FT fix. RQ2/PoSE items are historical (cut). The `rq4_fft_*` runs in section 8 are invalid (bf16, no fp32 master weights). Current: `next_steps_plan.md`, `depth_analysis.md`, `poster_briefing.md`. Midway result JSONs moved to `results/midway/`.
+
 **Last updated:** 2026-12-01  
 **Model:** `allenai/OLMo-2-0425-1B` (native L = 4096, target L' = 16384)  
 **Cluster:** BU SCC  
@@ -30,7 +32,7 @@ Canonical **passkey** numbers below use the **standard prompt**, 50 prompts per 
 ## 1. RQ1 � frequencies only (`learned_freq`, from `a = 0`)
 
 **Setup.** 500 steps � 16k sequences; lr 3e-2 (1e-3 under-trained; see follow-up report).  
-**Sources:** `results/test_{ppl,passkey}_rq1f_learned_freq_*_lr3e-2.json`, `results/ruler_rq1f_*_test.json`.
+**Sources:** `results/midway/test_{ppl,passkey}_rq1f_learned_freq_*_lr3e-2.json`, `results/midway/ruler_rq1f_*_test.json`.
 
 | Model | PPL 4k / 8k / 16k | PK@16k | RULER 4k / 8k / 16k |
 |---|---|---|---|
@@ -204,8 +206,8 @@ Status on SCC: `uv run python -m posext.pipeline status outputs/sweeps/<name>`.
 results/sweeps/rq1_{none,pi,yarn_default,yarn_tuned}/
 results/sweeps/temp_{shared,layer,head}_{init0,inityarn}/
 results/sweeps/pose_pos_temp_{shared,layer,head}_{init0,inityarn}/
-results/test_*_rq1f_learned_freq_*          # freq-only follow-up
-results/ruler_rq1f_*_test.json
+results/midway/test_*_rq1f_learned_freq_*          # freq-only follow-up
+results/midway/ruler_rq1f_*_test.json
 # SCC (not yet in this clone):
 #   results/sweeps/rq4_lora_head/test_{ppl,passkey}_*.json
 #   outputs/sweeps/rq4_lora_head/selection.json

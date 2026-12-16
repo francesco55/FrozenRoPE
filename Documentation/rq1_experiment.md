@@ -1,5 +1,7 @@
 # RQ1 Experiment Report
 
+> **Historical record (2026-11-11).** Paths (`students/...`), selection rule and RQ2/PoSE plans are out of date; results stand for their date. Midway JSONs are in `results/midway/`, the follow-up configs in `configs/archive/rq1_followup/`.
+
 **Branch:** `feat/rq1-learned-rope`  
 **Cluster:** BU SCC (`scc-212`, A100)  
 **Project path:** `/projectnb/cs599b1/students/adithyad/FrozenRoPE`  

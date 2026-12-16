@@ -14,6 +14,7 @@ import math
 import random
 import statistics
 import time
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -280,6 +281,24 @@ def clip_gradients(model: torch.nn.Module, cfg: ExperimentConfig) -> float:
     return total_norm
 
 
+def master_dtype(cfg: ExperimentConfig) -> torch.dtype:
+    """Dtype the weights are loaded and updated in.
+
+    `train.full_ft` keeps float32 master weights: AdamW steps of ~lr are rounded away on bf16
+    weights with |w| > lr * 2^8 (at lr 3e-5 only ~20% of linear weights ever moved in the first
+    FFT runs). Other runs load in `cfg.dtype`; their trainable params (posext, LoRA) are fp32 anyway.
+    Fix ported from feat/rq4-full-ft.
+    """
+    return torch.float32 if cfg.train.full_ft else DTYPES[cfg.dtype]
+
+
+def autocast_context(cfg: ExperimentConfig, device: torch.device) -> AbstractContextManager:
+    """Compute in `cfg.dtype` under autocast when the weights are fp32 masters (full_ft), else no-op."""
+    if master_dtype(cfg) != DTYPES[cfg.dtype]:
+        return torch.autocast(device_type=device.type, dtype=DTYPES[cfg.dtype])
+    return nullcontext()
+
+
 def forward_loss(model, batch: dict[str, torch.Tensor], chunk_size: int) -> torch.Tensor:
     """Backbone forward + chunked CE (avoids a full (B,S,V) logit tensor)."""
     device = next(model.parameters()).device
@@ -319,6 +338,7 @@ def save_train_checkpoint(
         "step": step,
         "lora": cfg.to_dict()["lora"],
         "full_ft": cfg.train.full_ft,
+        "master_dtype": str(master_dtype(cfg)).removeprefix("torch."),
     }
     if validation is not None:
         extra["validation"] = validation
@@ -406,11 +426,10 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
         __import__("yaml").safe_dump(cfg.to_dict(), sort_keys=False)
     )
 
-    dtype = DTYPES[cfg.dtype]
     model = load_model(
         cfg.model,
         pos=cfg.pos,
-        dtype=dtype,
+        dtype=master_dtype(cfg),
         attn_implementation=cfg.attn_implementation,
         device=device,
     )
@@ -420,6 +439,9 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
     model.train()
     counts = log_parameter_counts(model)
     optimizer = build_optimizer(model, cfg)
+    amp = autocast_context(cfg, device)
+    if cfg.train.full_ft:
+        logger.info("full_ft: %s master weights, compute in %s", master_dtype(cfg), cfg.dtype)
 
     start_step = 0
     train_seconds: float | None = 0.0
@@ -449,7 +471,8 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
     wb = maybe_init_wandb(cfg, no_wandb)
 
     def validate(step: int) -> dict[str, Any]:
-        record = run_validation(model, val_data, cfg, step)
+        with amp:
+            record = run_validation(model, val_data, cfg, step)
         history.append(record)
         with (out_dir / VAL_HISTORY).open("a") as f:
             f.write(json.dumps(record) + "\n")
@@ -494,7 +517,8 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
             batch = next(data_iter)
 
         optimizer.zero_grad(set_to_none=True)
-        loss = forward_loss(model, batch, cfg.train.logit_chunk_size)
+        with amp:
+            loss = forward_loss(model, batch, cfg.train.logit_chunk_size)
         if not torch.isfinite(loss):
             raise RuntimeError(f"Non-finite loss at step {step}: {loss.item()}")
         loss.backward()
@@ -529,6 +553,10 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
                                   train_seconds=train_seconds)
             logger.info("Saved checkpoint at step %d -> %s", step, out_dir)
 
+    if cfg.train.steps == 0:  # baseline at initialization (e.g. DaRoPE untrained): save it as is
+        save_train_checkpoint(out_dir, model, optimizer, 0, cfg, counts, train_seconds=train_seconds)
+        logger.info("train.steps=0: saved the initial positional parameters -> %s", out_dir)
+
     gpu_name = torch.cuda.get_device_name(device) if device.type == "cuda" else None
     results = {
         "name": cfg.name,
@@ -543,6 +571,7 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
             round(torch.cuda.max_memory_allocated(device) / 2**30, 2) if device.type == "cuda" else None
         ),
         "gpu_name": gpu_name,
+        "master_dtype": str(master_dtype(cfg)).removeprefix("torch."),
         "cost": cost_summary(cfg, counts, step_times=step_times, train_seconds=train_seconds,
                              start_step=start_step, gpu_name=gpu_name),
     }

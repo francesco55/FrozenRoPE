@@ -8,10 +8,11 @@ import shutil
 from pathlib import Path
 
 import pytest
+import torch
 import yaml
 
 from posext import pipeline as pl
-from posext.config import load_config
+from posext.config import config_from_dict, load_config
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / "configs" / "rq1" / "learned_freq_temp_head.yaml"
@@ -496,6 +497,105 @@ def test_stage_script_and_wrapper_know_retest() -> None:
     assert 'if [[ "${1:-}" == retest ]]' in wrapper
 
 
+# ---- shortctx: MMLU etc. for each sweep's selected model ------------------------------------
+
+
+def test_shortctx_queues_downloads_and_skips(repo: Path) -> None:
+    done = _selected_sweep("s_done")
+    todo = _selected_sweep("s_todo")
+    pending = Path(pl.submit(_submit_args("--name", "s_pending", "--no-ruler"), qsub=lambda c: "777")["sweep_dir"])
+    plan = pl.load_plan(done)
+    best = json.loads((done / "selection.json").read_text())["best"]["name"]
+    out = pl.shortctx_path(plan, best)
+    assert out.name == f"test_shortctx_{best}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps({"limit": None, "headline_metric": "acc_norm", "tasks": {
+        t: {"num_fewshot": s, "acc_norm": 0.5, "acc": 0.4, "n": 1}
+        for t, s in [("mmlu_continuation", 5), ("hellaswag", 0), ("arc_easy", 0), ("piqa", 0)]}}))
+    calls: list[list[str]] = []
+    fetched: list[str] = []
+    args = pl.parse_args(["shortctx", str(done), str(todo), str(pending)])
+    got = pl.shortctx(args, qsub=lambda c: calls.append(c) or str(900 + len(calls)),
+                      queued=lambda j: j == "777", download=fetched.append)
+    assert got == {"s_todo": "901", "s_pending": "902"}  # s_done has every task
+    assert fetched == ["mmlu_continuation:5+hellaswag:0+arc_easy:0+piqa:0"]  # once, before queueing
+    for c in calls:
+        env = c[c.index("-v") + 1]
+        assert "STAGE=shortctx" in env and "SHORTCTX_TASKS=mmlu_continuation:5+hellaswag:0" in env
+        assert "gpus=1" in c and "h_rt=3:00:00" in c and c[c.index("-N") + 1].startswith("sw-shortctx-")
+    assert calls[1][calls[1].index("-hold_jid") + 1] == "777"
+    assert "shortctx acc_norm: mmlu_continuation=0.500" in pl.status(done)
+    # Asking for a task the result lacks queues it again; a smoke (limit) result never counts.
+    calls.clear()
+    args = pl.parse_args(["shortctx", str(done), "--tasks", "mmlu_continuation:5,winogrande:5", "--no-download"])
+    assert pl.shortctx(args, qsub=lambda c: calls.append(c) or "1", queued=lambda j: False,
+                       download=lambda t: pytest.fail("--no-download")) == {"s_done": "1"}
+    assert not pl._shortctx_done(out, "mmlu_continuation:5+winogrande:5")
+    out.write_text(json.dumps({**json.loads(out.read_text()), "limit": 2}))
+    assert not pl._shortctx_done(out, "piqa:0")
+
+
+def test_shortctx_dry_run_submits_and_fetches_nothing(repo: Path) -> None:
+    sweep = _selected_sweep("s_dry")
+    args = pl.parse_args(["shortctx", str(sweep), "--dry-run"])
+    assert pl.shortctx(args, qsub=lambda c: pytest.fail("dry run"), queued=lambda j: False,
+                       download=lambda t: pytest.fail("dry run")) == {}
+
+
+def test_stage_shortctx_command(repo: Path) -> None:
+    sweep = _selected_sweep("s_stage")
+    ran: list[list[str]] = []
+
+    def fake_run(cmd: list[str]) -> None:
+        ran.append(cmd)
+        out = Path(cmd[cmd.index("--out") + 1])
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps({"limit": None, "tasks": {"mmlu_continuation": {"num_fewshot": 5}}}))
+
+    pl.stage_shortctx(sweep, "mmlu_continuation:5", run=fake_run)
+    (cmd,) = ran
+    plan = pl.load_plan(sweep)
+    assert cmd[2] == "posext.eval.shortctx" and "--run" in cmd and cmd[cmd.index("--device") + 1] == "cuda"
+    assert cmd[cmd.index("--out") + 1].endswith(f"test_shortctx_{plan['variants'][0]['name']}.json")
+    pl.stage_shortctx(sweep, "mmlu_continuation:5", run=fake_run)  # already done
+    assert len(ran) == 1
+    pl.stage_shortctx(sweep, "mmlu_continuation:5+piqa:0", run=fake_run)  # piqa missing: runs, commas restored
+    assert ran[-1][ran[-1].index("--tasks") + 1] == "mmlu_continuation:5,piqa:0"
+
+
+def test_shortctx_from_another_checkout(repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sweeps of the shared checkout queued from your own: plan paths are relative to the sweep's root."""
+    sweep = _selected_sweep("s_other").resolve()
+    other = tmp_path / "mine"
+    (other / "scripts" / "scc").mkdir(parents=True)
+    (other / "scripts" / "scc" / "sweep_stage.qsub").write_text("")
+    monkeypatch.chdir(other)
+    monkeypatch.setattr(pl, "STAGE_SCRIPT", Path("scripts/scc/sweep_stage.qsub"))
+    assert pl.sweep_root(sweep, pl.load_plan(sweep)) == repo.resolve()
+    calls: list[list[str]] = []
+    args = pl.parse_args(["shortctx", str(sweep), "--no-download"])
+    assert pl.shortctx(args, qsub=lambda c: calls.append(c) or "5", queued=lambda j: False) == {"s_other": "5"}
+    (cmd,) = calls
+    assert cmd[cmd.index("-o") + 1] == f"{sweep}/logs/" and f"SWEEP_DIR={sweep}," in cmd[cmd.index("-v") + 1]
+    ran: list[list[str]] = []
+    pl.stage_shortctx(Path(str(sweep)), "piqa:0", run=ran.append)
+    (run,) = ran
+    plan = pl.load_plan(sweep)
+    assert run[run.index("--run") + 1] == str(repo.resolve() / plan["variants"][0]["run_dir"])
+    assert run[run.index("--out") + 1] == str(pl.shortctx_path(plan, plan["variants"][0]["name"], repo.resolve()))
+    assert str(repo.resolve()) in run[run.index("--out") + 1]
+    with pytest.raises(SystemExit, match="does not end in"):
+        pl.sweep_root(other, plan)
+
+
+def test_stage_script_and_wrapper_know_shortctx() -> None:
+    stage = (ROOT / "scripts" / "scc" / "sweep_stage.qsub").read_text()
+    assert 'shortctx_stage "$SWEEP_DIR" --tasks "${SHORTCTX_TASKS:?' in stage
+    assert "HF_DATASETS_OFFLINE" in stage
+    wrapper = (ROOT / "scripts" / "scc" / "pipeline.sh").read_text()
+    assert 'elif [[ "${1:-}" == shortctx ]]' in wrapper
+
+
 # ---- selection on passkey at the longest length -------------------------------------------
 
 
@@ -714,3 +814,39 @@ def test_gpu_resources_unpinned_by_default() -> None:
     assert "gpu_memory=48G" in fft and "gpu_memory=40G" not in fft
     pinned = pl.gpu_resources(argparse.Namespace(gpu_type="L40S", gpu_memory="48G"))
     assert "gpu_type=L40S" in pinned
+
+
+RQ3 = {  # config -> (trainable params at OLMo-2 size, steps, darope length, prior length, logit scale at init)
+    "darope_4L": (524_544, 500, 16384, None, 1.0),
+    "darope_temp_4L": (524_544 + 512, 500, 16384, None, 1.44),
+    "darope_temp_native": (524_544 + 512, 500, None, None, 1.44),
+    "darope_init": (524_544, 0, None, None, 1.0),
+    "darope_pi": (524_544, 500, 4096, 16384, 1.0),
+    "darope_temp_pi": (524_544 + 512, 500, 4096, 16384, 1.44),
+    "darope_pi_init": (524_544, 0, 4096, 16384, 1.0),
+    "darope_temp_yarn": (524_544 + 512, 500, 4096, 16384, 1.44),
+}
+
+
+@pytest.mark.parametrize("name", list(RQ3))
+def test_rq3_darope_configs(tmp_path: Path, name: str) -> None:
+    """RQ3 configs expand in the pipeline (lr sweep) and build the intended DaRoPE variant."""
+    from posext.models.positional import PosConfig, PositionalEncoding
+
+    n_params, steps, length, prior_length, scale = RQ3[name]
+    base = yaml.safe_load((ROOT / "configs" / "rq3" / f"{name}.yaml").read_text())
+    variants, _ = pl.expand_variants(base, [("train.lr", ["3e-4", "1e-3", "3e-3"])], tmp_path / "sw")
+    assert len(variants) == 3 and all(v.trainable for v in variants)
+    cfg = config_from_dict(base)
+    assert cfg.train.steps == steps and cfg.data.max_sequences == 500 and cfg.data.seq_len == 16384
+    pos = PosConfig.from_dict(cfg.pos)
+    assert pos.darope.length == length and pos.darope.prior_length == prior_length
+    assert pos.darope.fast_bands == ("yarn" if name == "darope_temp_yarn" else "stock")
+    if name == "darope_temp_yarn":  # starts at exactly the tuned-YaRN baseline's settings
+        tuned = yaml.safe_load((ROOT / "configs" / "rq1" / "yarn_tuned.yaml").read_text())
+        assert pos.yarn == PosConfig.from_dict(tuned["pos"]).yarn
+    pe = PositionalEncoding(pos, n_layers=16, n_heads=16, n_kv_heads=16, head_dim=128, hidden_size=2048,
+                            rope_base=500_000.0, native_len=4096)
+    assert sum(p.numel() for p in pe.parameters()) == n_params
+    if pos.has_temp:
+        assert torch.allclose(1 / pe.tau, torch.full_like(pe.tau, scale)) and (pe.gamma == 0).all()

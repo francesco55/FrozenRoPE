@@ -1,5 +1,7 @@
 # Accuracy by needle depth (RULER + passkey)
 
+> **Full-FT caveat (2026-12-14):** the full-FT runs here (`xp_fft_*`, `xpt3_fft_*`) trained bf16 weights without fp32 master weights and are **invalid** (most weights never moved; CLAUDE.md step 9). Ignore the full-FT conclusions below until the `d1214_fft_yarn` rerun replaces them.
+
 Test-split results for all arms, from `outputs/depth_analysis/{xp,xpt3}/` (`test_ruler_depth_*.json`, `post_*.json`,
 `passkey_depth_*.json`). Figures from `outputs/depth_analysis/csv/make_figs.py`, tables from `make_md.py`, both reading the CSVs written by
 `export.py`, so regenerate rather than edit by hand.

@@ -1,0 +1,13 @@
+% !TEX root = ../../main.tex
+
+\subsection{Baselines}
+\label{sec:baselines}
+
+Baselines are stock RoPE, PI (factor~4), default YaRN, and grid-tuned YaRN
+(factor~4, $\beta_{\mathrm{fast}}{=}64$, $\beta_{\mathrm{slow}}{=}2$, attention factor~1.2),
+chosen from 144 settings by validation perplexity and passkey accuracy, the latter on only
+six prompts at 16k, so it may not be optimal.
+
+\outdated{Baselines are now the base model and tuned YaRN. PI and default YaRN can move to the appendix (PI scores 0 on RULER).}
+
+\todo{Add untrained DaRoPE as the baseline for RQ3. List LoRA and full fine-tuning as comparisons, not baselines.}

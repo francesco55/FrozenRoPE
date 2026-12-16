@@ -54,6 +54,7 @@ def test_lora_save_load_roundtrip(tmp_path: Path) -> None:
     )
     assert (tmp_path / "lora.safetensors").is_file()
     assert (tmp_path / "lora_config.json").is_file()
+    assert (tmp_path / "lora.safetensors").stat().st_mode & 0o060 == 0o060  # readable by teammates
 
     loaded = make_posext({"mode": "learned_freq_temp", "granularity": "shared", "temp": {"form": "constant"}})
     from posext.models.build import load_positional

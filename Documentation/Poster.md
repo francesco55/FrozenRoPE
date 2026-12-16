@@ -14,8 +14,6 @@ Layer top to bottom:
 
 5. Next Steps (maybe Takeaways as well) - looser in format
 
-![alt text](image.png)
-
 ---
 
 ## Part 1: Motivation, problem, approach, evaluation
@@ -208,6 +206,6 @@ the last 10% (~10% of needles sit in each tenth).
 
 ## Next steps (poster copy)
 
-- **PoSE:** train on cheap 4k text whose positions are relabeled to span 16k.
+- *(Historical: PoSE was cut 2026-12-14, see next_steps_plan.md.)* **PoSE:** train on cheap 4k text whose positions are relabeled to span 16k.
 - **DaRoPE:** slow-band positions from token content stay in trained range; ~525K parameters, between AdaRoPE and LoRA.
 - **Attention analysis:** see where heads attend at 16k to explain retrieval hits and misses.

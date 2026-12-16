@@ -1,0 +1,23 @@
+% !TEX root = main.tex
+
+\usepackage{times}
+\usepackage{latexsym}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{microtype}
+\usepackage{inconsolata}
+\usepackage{graphicx}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+
+\graphicspath{{figures/}}
+
+% Visible notes. Comment out \showtodostrue to hide them all (e.g. to check the page count).
+%   \todo{...}      missing content          \outdated{...}  existing text that no longer holds
+%   \feedback{...}  midway-review comment to address
+\newif\ifshowtodos
+\showtodostrue
+\newcommand{\todonote}[3]{\ifshowtodos{\small\textcolor{#1}{[#2: #3]}}\fi}
+\newcommand{\todo}[1]{\todonote{red}{TODO}{#1}}
+\newcommand{\outdated}[1]{\todonote{orange!85!black}{OUTDATED}{#1}}
+\newcommand{\feedback}[1]{\todonote{blue}{FEEDBACK}{#1}}

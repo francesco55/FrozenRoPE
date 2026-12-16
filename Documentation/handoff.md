@@ -1,5 +1,7 @@
 # Handoff: hands-off SCC runs for the experiment plan
 
+> **Outdated (superseded 2026-12-14).** Handoff finished; branches, the shared-checkout path, FFT sizes (now fp32: 6 / 12 GB) and test counts are out of date. Section 3 (shared folder) is still referenced by `scripts/scc/env.sh`. Kept as a record; do not act on it. Current plan: `next_steps_plan.md`.
+
 Status as of 2026-12-02 (updated late 2026-12-02: code items 1-5 and 7 landed, uncommitted, on
 `feature/ruler-eval-efficiency`; batching check read; next steps in section 9). Goal: the owners of `feature/rq4-lora` (adithyad, nnandini) can queue
 training -> validation -> selection -> test for every arm of `1202ExperimentPlan.md` on SCC with
@@ -161,7 +163,7 @@ still uses `students/$USER` paths; the shared data is found only via
 | Test PPL 500 per length | ok | PG-19 test has 555 / 1,154 / 2,358 chunks at 16k / 8k / 4k (100 books: report spread by book) |
 | Short-context eval (HellaSwag / ARC / PIQA) | [team] | add for each arm's selected model (forgetting under LoRA / full FT) |
 | Seeds | [team] | second seed only for arms that end up close |
-| Retrain old configs | needed | `configs/rq1/followup/` uses 100 chunks x 5 epochs; retrain from the 1-epoch, 500-sequence configs |
+| Retrain old configs | needed | `configs/archive/rq1_followup/` uses 100 chunks x 5 epochs; retrain from the 1-epoch, 500-sequence configs |
 | Figures | **decided** (2026-12-02) | main: retrieval vs trainable parameters; efficiency table. **Update 2026-12-03:** GPU-hours dropped as an axis, so jobs are no longer pinned to one GPU type (any Ampere+ >= 40 GB; 48 GB for full FT); GPU-hours and tokens are still logged. The plan's "training FLOPs" axis is not used: at a fixed data budget every arm costs about the same per token (backward through the whole model in all arms; full FT adds only the weight gradients, ~1.5x), so FLOPs barely separate the arms. `posext.tradeoff` builds the table and both panels |
 
 ## 6. Cost estimate (rough)
@@ -178,7 +180,7 @@ run used an RTX PRO 6000, 96 GB); GPU type is not pinned (GPU-hours are not a fi
 
 ## 7. Runbook for the owners (once sections 3-4 are done)
 
-Short version for teammates: `Documentation/running_jobs.md`.
+Short version for teammates: `Documentation/archive/running_jobs.md`.
 
 ```bash
 cd /projectnb/cs599b1/projects/FrozenRoPE/FrozenRoPE

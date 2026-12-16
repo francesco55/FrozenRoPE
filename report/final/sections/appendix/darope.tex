@@ -1,0 +1,16 @@
+% !TEX root = ../../main.tex
+% RQ3. Source: Documentation/next_steps_plan.md step 1; test_*.json of d1214_darope_{4L,temp_4L,init}; lr chosen on validation.
+
+\section{DaRoPE on a Frozen Model}
+\label{sec:darope-results}
+
+DaRoPE was proposed for models trained from scratch. We add it to a frozen pretrained model and train only its coordinate (\S\ref{sec:darope}), with and without AdaRoPE's temperature, which is our addition.
+
+\input{tables/darope}
+
+\paragraph{A coordinate over the full 16k range fails.}
+Table~\ref{tab:darope} shows that neither version retrieves anything at 8k or 16k, and both are worse than the base model at 4k. Across learning rates, higher values damage short context more. Training barely moves the prior weight $\alpha_h$, so the content term does most of the work. Two things likely go wrong. The content term shifts each token's slow-band position, including inside the first 4k tokens, where the frozen model expects exact positions. And a coordinate that reaches 16k still produces slow-band angles the model never saw in pretraining, which the original bound is meant to prevent.
+
+\todo{PI-prior variant (coordinate bounded by $L$, prior over $4L$, so slow bands start at PI $\times 4$), with and without temperature, and its untrained baseline: add rows when \texttt{d1215\_*} finishes, plus seeds if it works.}
+
+\todo{Answer the proposal's hypothesis, which we did have beforehand: content-dependent positions should help with many distractors (multikey\_2), where AdaRoPE fails. The $4L$ version does not (0 at every length); the PI prior is pending.}

@@ -1,0 +1,17 @@
+% !TEX root = ../../main.tex
+% NEW, central result. Full fine-tuning: use only the fp32-master runs (d1214_fft_*); older ones are invalid.
+
+\subsection{Positional parameters vs.\ backbone weights}
+\label{sec:results-backbone}
+
+\feedback{This is the direct test of the main question that the midway lacked; make it central.}
+
+% Local figure: outputs/plots/xpt3_trimmed/ruler16k/tradeoff.png (gitignored; make.sh next to it). Copy into figures/.
+\todo{Main figure: RULER@16k against trainable parameters, as in the poster's ``Retrieval--Cost Frontier''. Regenerate with the new full fine-tuning and DaRoPE points and seed error bars.}
+
+\todo{Text: 16.9K parameters give $+33.5$ points over YaRN; the next 6M give $+5.8$. AdaRoPE gets about 85\% of LoRA's gain with 0.3\% of its parameters and undoes YaRN's loss at 4k.}
+
+% Full FT: d1214_fft_yarn. The bf16 runs (xp_fft_*, xpt3_fft_*) are invalid (CLAUDE.md, step 9).
+\todo{Full fine-tuning result (rerun pending). Do \emph{not} use the poster's 58.4: in that run most weights never moved because of a precision bug. The poster's claim ``similar to full fine-tuning'' waits for this.}
+
+\todo{Where LoRA still wins, RULER@16k per task: multikey\_2 scores 0.4 with AdaRoPE, 12.4 with LoRA Q/K, 24.0 with LoRA. multikey\_3 is near 0 for every method.}

@@ -77,6 +77,6 @@ AdaRoPE	4794852	✗ copies the needle at the very start
 
 ==================== PANEL: NEXT STEPS ====================
 
-• PoSE: train on cheap 4k text whose positions are relabeled to span 16k.
+• [historical: PoSE cut 2026-12-14] PoSE: train on cheap 4k text whose positions are relabeled to span 16k.
 • DaRoPE: slow-band positions from token content stay in trained range; ~525K parameters, between AdaRoPE and LoRA.
 • Attention analysis: see where heads attend at 16k to explain retrieval hits and misses.
