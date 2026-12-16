@@ -15,6 +15,7 @@ head lists `posext/eval/head_sets.py` (by rule, see Method). Jobs: `scripts/scc/
 | test split + distractor/copy stats, early pos-only checkpoints, layer-0–5 LoRA | 9255457, 9255459 | `test2/` |
 | paired causal: temperature vs frequencies, 3 pos-only seeds, matched random knock-outs | 9263504, 9263684–9263686 | `causal2/`, `causal2_pos_s1/`, `causal2_pos_s2/` |
 | "+ YaRN" arms, digit-only passkey needle, all models | 9263687, 9263688, 9263690 | `test3/` |
+| frequency reset on validation (PPL, passkey, RULER), 3 pos-only seeds | 9273180–9273187, 9273808 | `outputs/reset_val/` |
 
 Sections before "Test-split rerun" use the whole key line as the needle; where the verdict disagrees, the verdict wins.
 
@@ -29,6 +30,15 @@ Sections before "Test-split rerun" use the whole key line as the needle; where t
   (`a`) back gives 71–73%, and only the frequencies of layers 8–13 gives 92–96%. No smaller block is enough
   (layers 8–10: 39–56%, 11–13: 5–52%, 0–7: 13–45%, 14–15: 0–4%). The "temperature drift" explanation does not hold
   for passkey.
+- **The reset holds on validation and costs almost nothing.** Resetting the frequencies of layers 8–13 raises val
+  passkey from 67–69% to 96–98% on all three seeds, with val PPL +0.1 at every length and val RULER unchanged
+  (65.3–66.2 vs 65.3–66.6). Resetting the frequencies of every layer is worse: passkey 82–83%, PPL@16k 13.55 → 16.8,
+  RULER 66 → 35–37. The learned frequencies outside layers 8–13 carry the PPL/RULER gain over YaRN.
+- **The frequencies drift per head, not in one direction.** Averaged over heads, every band stays within ±5% of
+  its start; single heads move ~7% (fast bands) to ~15% (slow bands) either way, growing steadily with training and
+  the same on every seed (per-head correlation 0.78). Layers 8–13 do not move more than the others. Over a 16k
+  distance this drift turns the middle bands (20–31) by ~4 rad at step 500 (1.8 at step 100), enough to break the
+  query–key match; the slow bands turn 0.14 rad.
 - **Pos-only loses passkey during training; it is not broken from the start.** The step-100 and step-200 pos-only
   checkpoints score 76% and 79% passkey@16k with late-head needle mass 0.50 (YaRN 0.49); the final run (step 500)
   scores 4% with 0.10. RULER single-needle stays at 93–97% throughout.
@@ -306,6 +316,57 @@ log-prob.
   the other layers' frequencies help once layers 8–13 are back.
 - Resetting a block also changes what the later layers receive, so a block's effect is not its share of the damage.
 
+## Frequency reset on validation (jobs 9273180–9273187, 9273808)
+
+Same three pos-only seeds. Frequencies (`a`) reset to the tuned-YaRN start at eval time (`--reset-pos-params a
+--reset-pos-layers ...`, any eval), nothing retrained. Validation split, the pipeline's settings: PG-19 val PPL
+(50 sequences), val passkey (seed 0, 100 per cell, 1,500 prompts, 4k–16k), val RULER (8 NIAH tasks × 3 lengths,
+100 each). Seed 0 "as trained" numbers are the run's stored `val_*.json`. Script: `scripts/scc/reset_val.qsub`.
+
+| Seed | Variant | PPL 4k / 8k / 16k | Passkey | RULER avg | RULER 4k / 8k / 16k |
+|---|---|---|---|---|---|
+| 0 | as trained | 15.74 / 13.97 / 13.55 | 68.7% | 66.6 | 77.2 / 67.4 / 55.2 |
+| 0 | **reset layers 8–13** | 15.84 / 14.07 / 13.65 | **97.6%** | 65.5 | 75.4 / 65.6 / 55.3 |
+| 0 | reset all layers | 17.25 / 16.53 / 16.84 | 82.3% | 35.3 | 54.0 / 29.2 / 22.8 |
+| 1 | as trained | 15.72 / 13.96 / 13.55 | 66.9% | 66.4 | 74.5 / 68.6 / 55.9 |
+| 1 | **reset layers 8–13** | 15.83 / 14.07 / 13.65 | **97.9%** | 66.2 | 76.4 / 66.6 / 55.6 |
+| 1 | reset all layers | 17.25 / 16.52 / 16.81 | 82.3% | 36.0 | 56.5 / 29.5 / 22.0 |
+| 2 | as trained | 15.73 / 13.97 / 13.55 | 66.9% | 65.3 | 73.9 / 66.6 / 55.4 |
+| 2 | **reset layers 8–13** | 15.82 / 14.06 / 13.64 | **96.3%** | 65.3 | 74.4 / 65.9 / 55.7 |
+| 2 | reset all layers | 17.21 / 16.46 / 16.75 | 82.7% | 36.6 | 56.1 / 29.4 / 24.2 |
+
+- The layer range was chosen on test prompts; on validation it gives the same gain, so it is not a test-set fit.
+- Passkey here averages 4k–16k; the paired 16k-only numbers above (92–96%) are on test.
+- Resetting all layers loses most of what pos-only gained over YaRN on PPL and RULER. Layers 8–13 are the only place
+  where the learned frequencies cost more than they give.
+
+## How the learned frequencies move
+
+`a` ([16 layers × 16 heads × 64 bands]) minus its tuned-YaRN start, for the three seeds at steps 100, 200 and 500
+(final), read from `positional.safetensors` and `snapshots/`. Angle change at distance n = |n · θ_yarn · (e^Δa − 1)|,
+averaged over heads.
+
+| | Step 100 | Step 200 | Step 500 |
+|---|---|---|---|
+| mean \|Δa\|, slow bands (32–63), layers 8–13 | 0.05 | 0.075 | 0.14 |
+| angle change at 16k, bands 20–31 (YaRN wavelength 0.6k–14k), layers 8–13 | 1.8 rad | 2.5 rad | 4.0–4.2 rad |
+| angle change at 16k, bands 32–63, layers 8–13 | 0.05 rad | 0.08 rad | 0.13–0.14 rad |
+| passkey@16k (test, seed 0) | 76% | 79% | 4% |
+
+(Ranges cover the three seeds; single values agree across seeds to the shown digit.)
+
+- **No common direction.** The head-averaged change per band is within ±0.05 (a factor 0.95–1.06) on every seed:
+  heads scatter both ways around the start.
+- **Not noise.** The per-head changes in layers 8–13 correlate 0.78 between every pair of seeds: training pushes each
+  head the same way each time.
+- **Layers 8–13 are not special in how much they move.** Every layer group drifts about as much (slow bands
+  0.13–0.16 at step 500). Layers 8–13 matter because the late heads that hold the key are there.
+- **Why a small drift breaks retrieval:** a few percent on a frequency is negligible over 100 tokens but builds up
+  with distance. At 16k the middle bands' query–key angles are off by more than π/2 by the end, which matches the
+  drop from 76–79% to 4%. The fast bands (0–19) wrap many times anyway; the slow bands barely move.
+- **Candidate reason (not tested):** next-token loss on PG-19 is dominated by nearby tokens, where the drift has no
+  cost, and nothing in it pins long-distance angles. Consistent with the reset costing only +0.1 PPL.
+
 ## Knock-outs vs matched random heads (job 9263504)
 
 LoRA QK + pos, passkey@16k, the same 100 prompts as above. Random draws: `--knockout-random-like` with the 21
@@ -360,7 +421,9 @@ Compare with the test-split rerun table above (same RULER prompts and code): pos
 
 1. Retrain pos-only with the frequencies of layers 8–13 frozen at the YaRN start (temperatures and other layers
    learned): does it keep passkey@16k and RULER? Compare with Francesco's temperature-only / frequency-only runs.
-2. Which frequency bands of layers 8–13 matter (slow vs fast bands), with the same reset tool.
-3. multikey_2/3: gold − best-distractor logit at the first content token (Francesco's step 4).
-4. The filler explanation for passkey vs RULER single-needle (e.g. passkey with essay filler).
-5. Seed 0 of the "+ YaRN" LoRA arms (`xp_*`, not readable).
+2. Reset only bands 20–31 of layers 8–13 (needs a band option in the reset tool): does it recover passkey alone,
+   as the angle analysis predicts?
+3. Report "pos-only, frequencies of layers 8–13 reset" as a post-hoc variant next to the AdaRoPE numbers (test split).
+4. multikey_2/3: gold − best-distractor logit at the first content token (Francesco's step 4).
+5. The filler explanation for passkey vs RULER single-needle (e.g. passkey with essay filler).
+6. Seed 0 of the "+ YaRN" LoRA arms (`xp_*`, not readable).
