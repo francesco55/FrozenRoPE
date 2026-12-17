@@ -1,0 +1,52 @@
+{
+  "name": "rq3_darope_temp_yarn",
+  "seed": 1,
+  "steps": 500,
+  "parameter_counts": {
+    "trainable": 525056,
+    "total": 1485441792,
+    "trainable_tensors": {
+      "model.posext.tau": 256,
+      "model.posext.gamma": 256,
+      "model.posext.w": 524288,
+      "model.posext.alpha": 256
+    }
+  },
+  "epochs": 1.0,
+  "output_dir": "outputs/sweeps/d1215_darope_temp_yarn_s1/runs/rq3_darope_temp_yarn",
+  "seconds": 2388.9548676013947,
+  "peak_gpu_memory_gb": 11.57,
+  "gpu_name": "NVIDIA A40",
+  "master_dtype": "bfloat16",
+  "cost": {
+    "mode": "darope_temp",
+    "trainable_parameters": 525056,
+    "regime": "long",
+    "seq_len": 16384,
+    "target_len": 16384,
+    "batch_size": 1,
+    "steps": 500,
+    "tokens_per_step": 16384,
+    "tokens_seen": 8192000,
+    "train_seconds": 1740.07,
+    "gpu_hours": 0.4834,
+    "steady_s_per_step": 3.4789,
+    "steps_timed": 495,
+    "resumed_from_step": 0,
+    "gpu_name": "NVIDIA A40"
+  },
+  "validation": {
+    "rounds": 5,
+    "seconds": 648.6159920692444,
+    "last": {
+      "step": 500,
+      "nll@4096": 2.729877293109894,
+      "ppl@4096": 15.331005684453405,
+      "nll@16384": 2.735355406999588,
+      "ppl@16384": 15.415221139957822,
+      "passkey": 0.91,
+      "passkey@16384": 0.91,
+      "seconds": 129.77037954330444
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # Experiment findings (living summary)
 
-> **Outdated (frozen 2026-12-01).** Not updated since: no xp/xpt3 results, tuned-init reruns, DaRoPE or the full-FT fix. RQ2/PoSE items are historical (cut). The `rq4_fft_*` runs in section 8 are invalid (bf16, no fp32 master weights). Current: `next_steps_plan.md`, `depth_analysis.md`, `poster_briefing.md`. Midway result JSONs moved to `results/midway/`.
+> **Outdated (frozen 2026-12-01).** Not updated since: no xp/xpt3 results, tuned-init reruns, DaRoPE or the full-FT fix. RQ2/PoSE items are historical (cut). The `rq4_fft_*` runs in section 8 are invalid (bf16, no fp32 master weights). Current: `next_steps_plan.md`, `depth_analysis.md`, `poster_briefing.md`. Midway result JSONs moved to `results/midway/`. **2026-12-17:** `results/midway/` and `results/sweeps/` are no longer in the repo; same paths under `projects/FrozenRoPE/results_archive/` on SCC.
 
 **Last updated:** 2026-12-01  
 **Model:** `allenai/OLMo-2-0425-1B` (native L = 4096, target L' = 16384)  

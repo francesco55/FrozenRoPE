@@ -5,6 +5,7 @@ How Much of Context Extension Is Positional? Learning RoPE Parameters on a Froze
 Extend **OLMo-2-0425-1B** from 4k to 16k by training only RoPE parameters on a frozen backbone, and compare against PI / YaRN.
 
 Engineering rules and status: [`CLAUDE.md`](CLAUDE.md). Current plan: [`Documentation/next_steps_plan.md`](Documentation/next_steps_plan.md).
+**Results of the final report: [`results/`](results/README.md)**, with every table recomputed in [`TABLES.md`](results/paper/TABLES.md).
 Old status notes and superseded docs: `Documentation/archive/`, or marked *Outdated* at the top.
 
 ## Setup
@@ -346,6 +347,6 @@ posext/           # model, data, train, eval, baselines
 configs/          # rq1/, rq3/, rq4/ (one YAML per cell), archive/ (old runs)
 scripts/scc/      # qsub scripts, pipeline, queue script
 tests/            # identity + plumbing tests (CPU)
-results/          # sweeps/ (test JSONs + logs), midway/ (Nov 2026 results)
+results/paper/    # results behind the final report (index: results/README.md)
 Documentation/    # proposal, plans, analyses, papers; archive/ = superseded
 ```

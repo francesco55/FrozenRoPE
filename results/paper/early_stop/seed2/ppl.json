@@ -1,0 +1,22 @@
+{
+  "split": "test",
+  "seed": 0,
+  "lengths": {
+    "4096": {
+      "nll": 2.6431185581684113,
+      "ppl": 14.05697281124092,
+      "tokens": 2047500.0
+    },
+    "8192": {
+      "nll": 2.6145584774017334,
+      "ppl": 13.661183324970153,
+      "tokens": 4095500.0
+    },
+    "16384": {
+      "nll": 2.5379282031059267,
+      "ppl": 12.653428461859743,
+      "tokens": 8191500.0
+    }
+  },
+  "source": "outputs/sweeps/d1214_pos_only_s2/runs/rq4_pos_only_temp_head_yarn/snapshots/step_100"
+}

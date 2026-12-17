@@ -4,7 +4,7 @@
     uv run --with matplotlib python -m posext.plot_training outputs/sweeps/temp_*
     uv run --with matplotlib python -m posext.plot_training outputs/sweeps/temp_head_* --name head
     # standalone training jobs (scripts/scc/train.qsub logs)
-    uv run --with matplotlib python -m posext.plot_training results/midway/logs/train_8576388.log results/midway/logs/train_8576389.log
+    uv run --with matplotlib python -m posext.plot_training logs/train_<job>.log ...
 
 Writes to outputs/plots/<name>/ (gitignored; change with --out):
   loss.png       training loss vs step, one panel per sweep (shared y), selected setting in bold

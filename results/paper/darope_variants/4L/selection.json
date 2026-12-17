@@ -1,0 +1,165 @@
+{
+  "sweep": "d1214_darope_4L",
+  "metric": "ruler",
+  "nll_weight": 0.25,
+  "passkey_weight": 0.75,
+  "ppl_length": 16384,
+  "passkey_length": 16384,
+  "ruler_length": 16384,
+  "best": {
+    "index": 1,
+    "name": "rq3_darope_4L__lr3e-4",
+    "run_dir": "outputs/sweeps/d1214_darope_4L/runs/rq3_darope_4L__lr3e-4",
+    "overrides": {
+      "train.lr": 0.0003,
+      "val.passkey_lengths": [
+        16384
+      ],
+      "val.passkey_n_per_cell": 20
+    },
+    "model_args": [
+      "--run",
+      "outputs/sweeps/d1214_darope_4L/runs/rq3_darope_4L__lr3e-4"
+    ],
+    "nll": 4.134038486480713,
+    "ppl": 62.42953536065183,
+    "ppl_by_length": {
+      "4096": 31.367773223769877,
+      "8192": 35.73085494926447,
+      "16384": 62.42953536065183
+    },
+    "passkey_accuracy": 0.11533333333333333,
+    "passkey_by_length": {
+      "4096": 0.346,
+      "8192": 0.0,
+      "16384": 0.0
+    },
+    "passkey_select": 0.0,
+    "ruler_avg": 0.33,
+    "ruler_by_length": {
+      "4096": 1.0,
+      "8192": 0.0,
+      "16384": 0.0
+    },
+    "ruler_select": 0.0,
+    "score": 0.0
+  },
+  "ranking": [
+    {
+      "index": 1,
+      "name": "rq3_darope_4L__lr3e-4",
+      "run_dir": "outputs/sweeps/d1214_darope_4L/runs/rq3_darope_4L__lr3e-4",
+      "overrides": {
+        "train.lr": 0.0003,
+        "val.passkey_lengths": [
+          16384
+        ],
+        "val.passkey_n_per_cell": 20
+      },
+      "model_args": [
+        "--run",
+        "outputs/sweeps/d1214_darope_4L/runs/rq3_darope_4L__lr3e-4"
+      ],
+      "nll": 4.134038486480713,
+      "ppl": 62.42953536065183,
+      "ppl_by_length": {
+        "4096": 31.367773223769877,
+        "8192": 35.73085494926447,
+        "16384": 62.42953536065183
+      },
+      "passkey_accuracy": 0.11533333333333333,
+      "passkey_by_length": {
+        "4096": 0.346,
+        "8192": 0.0,
+        "16384": 0.0
+      },
+      "passkey_select": 0.0,
+      "ruler_avg": 0.33,
+      "ruler_by_length": {
+        "4096": 1.0,
+        "8192": 0.0,
+        "16384": 0.0
+      },
+      "ruler_select": 0.0,
+      "score": 0.0
+    },
+    {
+      "index": 2,
+      "name": "rq3_darope_4L__lr1e-3",
+      "run_dir": "outputs/sweeps/d1214_darope_4L/runs/rq3_darope_4L__lr1e-3",
+      "overrides": {
+        "train.lr": 0.001,
+        "val.passkey_lengths": [
+          16384
+        ],
+        "val.passkey_n_per_cell": 20
+      },
+      "model_args": [
+        "--run",
+        "outputs/sweeps/d1214_darope_4L/runs/rq3_darope_4L__lr1e-3"
+      ],
+      "nll": 4.876753339767456,
+      "ppl": 131.20399684025776,
+      "ppl_by_length": {
+        "4096": 96.51454733479899,
+        "8192": 105.55475088260047,
+        "16384": 131.20399684025776
+      },
+      "passkey_accuracy": 0.0,
+      "passkey_by_length": {
+        "4096": 0.0,
+        "8192": 0.0,
+        "16384": 0.0
+      },
+      "passkey_select": 0.0,
+      "ruler_avg": 0.0,
+      "ruler_by_length": {
+        "4096": 0.0,
+        "8192": 0.0,
+        "16384": 0.0
+      },
+      "ruler_select": 0.0,
+      "score": 0.0
+    },
+    {
+      "index": 3,
+      "name": "rq3_darope_4L__lr3e-3",
+      "run_dir": "outputs/sweeps/d1214_darope_4L/runs/rq3_darope_4L__lr3e-3",
+      "overrides": {
+        "train.lr": 0.003,
+        "val.passkey_lengths": [
+          16384
+        ],
+        "val.passkey_n_per_cell": 20
+      },
+      "model_args": [
+        "--run",
+        "outputs/sweeps/d1214_darope_4L/runs/rq3_darope_4L__lr3e-3"
+      ],
+      "nll": 5.538536701202393,
+      "ppl": 254.3056019790114,
+      "ppl_by_length": {
+        "4096": 257.17918843227255,
+        "8192": 250.4089063826885,
+        "16384": 254.3056019790114
+      },
+      "passkey_accuracy": 0.0,
+      "passkey_by_length": {
+        "4096": 0.0,
+        "8192": 0.0,
+        "16384": 0.0
+      },
+      "passkey_select": 0.0,
+      "ruler_avg": 0.0,
+      "ruler_by_length": {
+        "4096": 0.0,
+        "8192": 0.0,
+        "16384": 0.0
+      },
+      "ruler_select": 0.0,
+      "score": 0.0
+    }
+  ],
+  "missing": [],
+  "selected_at": "2026-12-15 13:07:51"
+}

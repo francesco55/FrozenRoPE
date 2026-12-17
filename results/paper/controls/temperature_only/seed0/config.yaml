@@ -1,0 +1,81 @@
+name: rq4_pos_only_temp_head_yarn
+model: allenai/OLMo-2-0425-1B
+dtype: bfloat16
+attn_implementation: sdpa
+output_dir: outputs/sweeps/d1215_temp_only/runs/rq4_pos_only_temp_head_yarn
+pos:
+  mode: learned_freq_temp
+  granularity: head
+  init_from_yarn: true
+  temp:
+    form: adascale
+    length_source: tokens
+  yarn:
+    factor: 4.0
+    beta_fast: 64.0
+    beta_slow: 2.0
+    attention_factor: 1.2
+data:
+  regime: long
+  split: train
+  seq_len: 16384
+  target_len: 16384
+  max_sequences: 500
+  max_chunks_per_book: 1
+  n_chunks: 2
+  num_workers: 0
+train:
+  steps: 500
+  batch_size: 1
+  lr: 0.003
+  lr_backbone: null
+  betas:
+  - 0.9
+  - 0.999
+  weight_decay: 0.0
+  grad_clip: 1.0
+  clip_freq: 0.0
+  clip_temp: 1.0
+  clip_lora: null
+  clip_backbone: null
+  full_ft: false
+  logit_chunk_size: 2048
+  log_every: 10
+  save_every: 100
+  seed: 0
+wandb:
+  enabled: false
+  project: frozenrope
+  entity: null
+  run_name: rq4_pos_only_temp_head_yarn
+val:
+  every: 100
+  at_start: false
+  snapshots: true
+  ppl_lengths:
+  - 4096
+  - 16384
+  ppl_max_sequences: 8
+  ppl_seed: 0
+  passkey_lengths:
+  - 16384
+  passkey_depths:
+  - 0.0
+  - 0.25
+  - 0.5
+  - 0.75
+  - 1.0
+  passkey_n_per_cell: 20
+  passkey_seed: 0
+  passkey_prompt: v2
+lora:
+  enabled: false
+  r: 8
+  alpha: 16
+  dropout: 0.0
+  target_modules:
+  - q_proj
+  - k_proj
+  lr: null
+  clip: null
+seed: 0

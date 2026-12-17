@@ -1,6 +1,6 @@
 # RQ1 follow-up report: learning rate, initialization and granularity
 
-> **Historical record (2026-11-12).** Paths (`students/...`), selection rule and RQ2/PoSE plans are out of date; results stand for their date. Midway JSONs are in `results/midway/`, the follow-up configs in `configs/archive/rq1_followup/`.
+> **Historical record (2026-11-12).** Paths (`students/...`), selection rule and RQ2/PoSE plans are out of date; results stand for their date. Midway JSONs are in `results/midway/`, the follow-up configs in `configs/archive/rq1_followup/`. **2026-12-17:** `results/midway/` and `results/sweeps/` are no longer in the repo; same paths under `projects/FrozenRoPE/results_archive/` on SCC.
 
 Living cross-RQ summary (incl. temp / PoSE / LoRA): [`findings.md`](findings.md).
 

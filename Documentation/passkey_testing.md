@@ -1,6 +1,6 @@
 # Passkey testing with the same data setup
 
-> **Note 2026-12-14:** run from your checkout in `projects/FrozenRoPE/$USER/FrozenRoPE` (not `students/$USER`); the n50 results are in `results/midway/passkey_n50/`; `val_ppl.qsub` was archived to `configs/archive/rq1_followup/`.
+> **Note 2026-12-14:** run from your checkout in `projects/FrozenRoPE/$USER/FrozenRoPE` (not `students/$USER`); the n50 results are in `results/midway/passkey_n50/`; `val_ppl.qsub` was archived to `configs/archive/rq1_followup/`. **2026-12-17:** `results/midway/` and `results/sweeps/` are no longer in the repo; same paths under `projects/FrozenRoPE/results_archive/` on SCC.
 
 How a teammate can test specific models on exactly the same passkey prompts as our results.
 No new code is needed; it's the existing `posext.eval.passkey` command.

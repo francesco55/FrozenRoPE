@@ -1,0 +1,136 @@
+{
+  "benchmark": "ruler",
+  "ruler_commit": "db43f92ff634bbce1c33d1fb15858aec4bba509a",
+  "split": "test",
+  "seed": [
+    42
+  ],
+  "tokenizer": [
+    "allenai/OLMo-2-0425-1B"
+  ],
+  "tasks": [
+    "niah_single_1",
+    "niah_single_2",
+    "niah_single_3",
+    "niah_multikey_1",
+    "niah_multikey_2",
+    "niah_multikey_3",
+    "niah_multivalue",
+    "niah_multiquery"
+  ],
+  "lengths": [
+    4096,
+    8192,
+    16384
+  ],
+  "scores": {
+    "4096": {
+      "niah_single_1": 83.8,
+      "niah_single_2": 97.2,
+      "niah_single_3": 81.8,
+      "niah_multikey_1": 73.0,
+      "niah_multikey_2": 47.0,
+      "niah_multikey_3": 4.0,
+      "niah_multivalue": 74.25,
+      "niah_multiquery": 77.45
+    },
+    "8192": {
+      "niah_single_1": 61.2,
+      "niah_single_2": 69.8,
+      "niah_single_3": 35.0,
+      "niah_multikey_1": 31.8,
+      "niah_multikey_2": 15.4,
+      "niah_multikey_3": 0.0,
+      "niah_multivalue": 30.65,
+      "niah_multiquery": 38.85
+    },
+    "16384": {
+      "niah_single_1": 59.0,
+      "niah_single_2": 59.8,
+      "niah_single_3": 28.0,
+      "niah_multikey_1": 29.4,
+      "niah_multikey_2": 1.0,
+      "niah_multikey_3": 0.0,
+      "niah_multivalue": 31.15,
+      "niah_multiquery": 33.05
+    }
+  },
+  "avg_by_length": {
+    "4096": 67.31,
+    "8192": 35.34,
+    "16384": 30.18
+  },
+  "avg": 44.28,
+  "n": {
+    "4096": {
+      "niah_single_1": 500,
+      "niah_single_2": 500,
+      "niah_single_3": 500,
+      "niah_multikey_1": 500,
+      "niah_multikey_2": 500,
+      "niah_multikey_3": 500,
+      "niah_multivalue": 500,
+      "niah_multiquery": 500
+    },
+    "8192": {
+      "niah_single_1": 500,
+      "niah_single_2": 500,
+      "niah_single_3": 500,
+      "niah_multikey_1": 500,
+      "niah_multikey_2": 500,
+      "niah_multikey_3": 500,
+      "niah_multivalue": 500,
+      "niah_multiquery": 500
+    },
+    "16384": {
+      "niah_single_1": 500,
+      "niah_single_2": 500,
+      "niah_single_3": 500,
+      "niah_multikey_1": 500,
+      "niah_multikey_2": 500,
+      "niah_multikey_3": 500,
+      "niah_multivalue": 500,
+      "niah_multiquery": 500
+    }
+  },
+  "nulls": {
+    "4096": {
+      "niah_single_1": 0,
+      "niah_single_2": 0,
+      "niah_single_3": 0,
+      "niah_multikey_1": 0,
+      "niah_multikey_2": 0,
+      "niah_multikey_3": 0,
+      "niah_multivalue": 0,
+      "niah_multiquery": 0
+    },
+    "8192": {
+      "niah_single_1": 0,
+      "niah_single_2": 0,
+      "niah_single_3": 0,
+      "niah_multikey_1": 0,
+      "niah_multikey_2": 0,
+      "niah_multikey_3": 0,
+      "niah_multivalue": 0,
+      "niah_multiquery": 0
+    },
+    "16384": {
+      "niah_single_1": 0,
+      "niah_single_2": 0,
+      "niah_single_3": 0,
+      "niah_multikey_1": 0,
+      "niah_multikey_2": 0,
+      "niah_multikey_3": 0,
+      "niah_multivalue": 0,
+      "niah_multiquery": 0
+    }
+  },
+  "complete": true,
+  "tag": "rq4_pos_only_temp_head_yarn",
+  "source": [
+    "--run",
+    "outputs/sweeps/d1215_temp_only/runs/rq4_pos_only_temp_head_yarn"
+  ],
+  "pred_dir": "outputs/sweeps/d1215_temp_only/ruler_test/rq4_pos_only_temp_head_yarn",
+  "max_samples": null
+}

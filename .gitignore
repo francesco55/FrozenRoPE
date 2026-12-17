@@ -33,6 +33,5 @@ third_party/
 *.po[0-9]*
 *.pe[0-9]*
 
-# Job logs of pipeline sweeps, kept next to their results (copied from outputs/sweeps/*/logs)
-!results/sweeps/*/logs/
-!results/sweeps/*/logs/*
+# Pipeline results of new sweeps: only the runs used in the report are kept, in results/paper/
+results/sweeps/
