@@ -36,9 +36,11 @@ Sections before "Test-split rerun" use the whole key line as the needle; where t
   RULER 66 → 35–37. The learned frequencies outside layers 8–13 carry the PPL/RULER gain over YaRN.
 - **The frequencies drift per head, not in one direction.** Averaged over heads, every band stays within ±5% of
   its start; single heads move ~7% (fast bands) to ~15% (slow bands) either way, growing steadily with training and
-  the same on every seed (per-head correlation 0.78). Layers 8–13 do not move more than the others. Over a 16k
-  distance this drift turns the middle bands (20–31) by ~4 rad at step 500 (1.8 at step 100), enough to break the
-  query–key match; the slow bands turn 0.14 rad.
+  the same on every seed (per-head correlation 0.78). Layers 8–13 do not move more than the others.
+- **No single band range explains it; the slow bands matter most.** Resetting only bands 32–63 of layers 8–13 gives
+  47–86% passkey@16k (3 seeds), bands 20–31 1–21%, bands 0–19 0–9%, all bands 92–96%. The slow bands barely change
+  their angle over 16k (0.14 rad), so "drift adds up with distance" does not explain it. Why these small changes
+  break the late heads is open.
 - **Pos-only loses passkey during training; it is not broken from the start.** The step-100 and step-200 pos-only
   checkpoints score 76% and 79% passkey@16k with late-head needle mass 0.50 (YaRN 0.49); the final run (step 500)
   scores 4% with 0.10. RULER single-needle stays at 93–97% throughout.
@@ -66,7 +68,7 @@ Sections before "Test-split rerun" use the whole key line as the needle; where t
   of times, a pull to keep copying; RULER's essay filler does not); this is **not tested**.
 - **Conclusion.** Training pos-only on PG-19 moves the frequencies of layers 8–13 away from what the late heads need
   to keep weight on the key; the early heads still find it. Restoring those frequencies (or stopping at step 100–200)
-  recovers passkey; LoRA and FFT avoid the loss through the weights, and LoRA on layers 0–5 alone also restores the
+  recovers passkey, at no cost in val PPL or RULER; which property of the changed frequencies matters is open; LoRA and FFT avoid the loss through the weights, and LoRA on layers 0–5 alone also restores the
   late heads (0.08 → 0.39). Passkey@16k roughly tracks late-head needle attention across the models tested.
 
 ## Method
@@ -361,11 +363,24 @@ averaged over heads.
   head the same way each time.
 - **Layers 8–13 are not special in how much they move.** Every layer group drifts about as much (slow bands
   0.13–0.16 at step 500). Layers 8–13 matter because the late heads that hold the key are there.
-- **Why a small drift breaks retrieval:** a few percent on a frequency is negligible over 100 tokens but builds up
-  with distance. At 16k the middle bands' query–key angles are off by more than π/2 by the end, which matches the
-  drop from 76–79% to 4%. The fast bands (0–19) wrap many times anyway; the slow bands barely move.
-- **Candidate reason (not tested):** next-token loss on PG-19 is dominated by nearby tokens, where the drift has no
-  cost, and nothing in it pins long-distance angles. Consistent with the reset costing only +0.1 PPL.
+- **The angle change at 16k does not predict which bands matter.** The middle bands turn most (~4 rad at step 500),
+  but resetting them alone gives 1–21%; the slow bands turn 0.14 rad and give 47–86% (band reset below, jobs
+  9275073, 9275076, 9275077). The growing angle change does track the passkey drop over training (76–79% at steps
+  100/200, 4% at 500), but that is a correlation, not the mechanism.
+- **Candidate reason for the drift (not tested):** next-token loss on PG-19 is dominated by nearby tokens, so it
+  barely constrains what the late heads need for long-range retrieval. Consistent with the reset costing only +0.1 PPL.
+
+### Band reset (jobs 9275073, 9275076, 9275077)
+
+Frequencies `a` of layers 8–13 reset to the tuned-YaRN start on the chosen bands only (`--reset-pos-bands`),
+everything else as trained. Passkey@16k, the paired test prompts of "Temperature vs frequencies".
+
+| Bands reset in layers 8–13 | Seed 0 | Seed 1 | Seed 2 |
+|---|---|---|---|
+| all (0–63) | 96% | 96% | 92% |
+| 0–19 (fast) | 9% | 0% | 1% |
+| 20–31 (middle) | 21% | 19% | 1% |
+| 32–63 (slow) | 47% | 86% | 64% |
 
 ## Knock-outs vs matched random heads (job 9263504)
 
@@ -417,13 +432,33 @@ These prompts differ from the earlier passkey tables (paired seeds), so YaRN rea
 
 Compare with the test-split rerun table above (same RULER prompts and code): pos-only multikey_1 0.65, selectivity 0.46.
 
-## Suggested follow-ups (not run)
+## Suggested follow-ups
+
+Done since the last version:
+
+- **Band reset (was item 2), jobs 9275073, 9275076, 9275077.** Resetting only bands 20–31 of layers 8–13 does
+  **not** recover passkey@16k: 1–21% (3 seeds) vs 92–96% for all bands. Slow bands 32–63 give the most (47–86%),
+  fast bands 0–19 0–9%. No band group is enough alone (table in "Band reset"). The angle-at-16k argument in "How the learned
+  frequencies move" therefore does not explain which bands matter.
+- **Multikey margin (was item 4), job 9274817.** Median log p(gold) − log p(best distractor) at the first answer token
+  where they differ, @16k, test, 100 per task:
+
+  | Model | multikey_1 margin (acc) | multikey_2 margin (acc) | multikey_3 margin (acc) |
+  |---|---|---|---|
+  | tuned YaRN | −0.06 (31%) | −3.28 (1%) | −4.30 (0%) |
+  | pos-only | +0.94 (65%) | −2.23 (1%) | −4.39 (0%) |
+  | LoRA QK + pos | +1.58 (65%) | −2.56 (2%) | −4.67 (0%) |
+  | LoRA QK + YaRN (seed 1) | +2.52 (74%) | −2.08 (7%) | −4.15 (2%) |
+
+  On multikey_1 every extended model prefers the gold value, LoRA QK + YaRN most. On multikey_2/3 every model
+  prefers a distractor by a wide margin.
+
+Not run:
 
 1. Retrain pos-only with the frequencies of layers 8–13 frozen at the YaRN start (temperatures and other layers
    learned): does it keep passkey@16k and RULER? Compare with Francesco's temperature-only / frequency-only runs.
-2. Reset only bands 20–31 of layers 8–13 (needs a band option in the reset tool): does it recover passkey alone,
-   as the angle analysis predicts?
+2. Why the frequencies of layers 8–13 break the late heads, now that the band split rules out a single band range:
+   e.g. per-head reset (which heads), or the change in each late head's query–key score on the needle vs the band.
 3. Report "pos-only, frequencies of layers 8–13 reset" as a post-hoc variant next to the AdaRoPE numbers (test split).
-4. multikey_2/3: gold − best-distractor logit at the first content token (Francesco's step 4).
-5. The filler explanation for passkey vs RULER single-needle (e.g. passkey with essay filler).
-6. Seed 0 of the "+ YaRN" LoRA arms (`xp_*`, not readable).
+4. The filler explanation for passkey vs RULER single-needle (e.g. passkey with essay filler).
+5. Seed 0 of the "+ YaRN" LoRA arms (`xp_*`, not readable).
