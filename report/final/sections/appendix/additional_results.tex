@@ -36,6 +36,13 @@ Table~\ref{tab:error-kinds} sorts every answer by type. In about 70\% of the pro
 
 \input{tables/error_kinds}
 
+% Head diagnostic, test split, 100 prompts per task, one seed. Jobs 9217335 (layer subsets), 9255457/59 (attention), 9274817 (margin).
+% Late heads = the five heads of layers 11-13 with the largest passkey gap (head_sets.json, late_gap5). Selectivity (right / (right + wrong) mass)
+% on multikey_2: 0.02-0.09 vs ~0.001 for equal attention. Needles per 16k multikey_2 test prompt: 885-910 (one right).
+% Source: projects/FrozenRoPE/nnandini/head_attention/; Documentation/head_attention_analysis.md on feature/head-attention-analysis.
+\paragraph{Attention to wrong needles, and a small LoRA.}
+On multikey\_2 and multikey\_3 at 16k, the wrong needles take 84--98\% of the attention that the five heads of layers 11--13 with the largest passkey gap give to needle values, in YaRN, AdaRoPE and AdaRoPE with LoRA (one seed, 100 prompts per task). A multikey\_2 prompt at 16k holds about 900 needles, of which one is right, so the right needle still gets far more attention than any single wrong one. At the first answer token, the median log-probability of the right value minus that of the best wrong value is between $-2.1$ and $-4.7$ on both tasks, for YaRN, AdaRoPE, and LoRA Q/K with AdaRoPE or with YaRN. On multikey\_1 it is about zero for YaRN, positive for every trained model, and grows with the number of trained weights. Training LoRA on the query and key projections of only a few layers together with AdaRoPE raises passkey accuracy at 16k from 4\% to 23\% (layers 11--13), 62\% (layers 8--13) and 71\% (layers 0--5), but multikey\_2 stays at 1--2\%, as for AdaRoPE alone.
+
 \paragraph{Passkey by depth.}
 Table~\ref{tab:passkey-depth} shows where the key is found at 16k. YaRN is weakest at depth 0.75, and almost all of its errors are near misses, such as a dropped digit. AdaRoPE fails at nearly every depth, including just before the question, by continuing the filler text. At 8k it succeeds at every depth.
 
@@ -52,8 +59,11 @@ Table~\ref{tab:early-stop} compares the final AdaRoPE checkpoints with the check
 The average temperature does not explain the collapse. Attention becomes flatter during training: the mean temperature $\tau$ rises from 0.69 to 0.79 after 100 steps and to 0.86 at the end. But this path is nearly identical on all three seeds, while passkey accuracy at step 100 ranges from 27\% to 80\%. The learned frequencies of a few layers do explain it, as shown next.
 
 % Layers chosen on passkey prompts with seed 7 (100 prompts; val uses seed 0, test seed 1).
+% Temperature-only reset: passkey@16k 1/0/0% (3 seeds, jobs 9263504/9263685/9263686). Smaller blocks (seed 0, job 9263684):
+% L0-7 45%, L8-10 50%, L11-13 19%, L14-15 4% (L8-13 96%). Band split in L8-13 (jobs 9275073/76/77): slow 32-63 47/86/64%,
+% middle 20-31 21/19/1%, fast 0-19 9/0/1%, all 96/96/92%. 100 paired prompts each.
 \paragraph{Resetting the frequencies of layers 8--13.}
-Table~\ref{tab:reset} compares the final AdaRoPE models with the same models after the frequencies of layers 8--13 are set back to YaRN's values, without retraining. The learned temperatures and the frequencies of all other layers stay as trained. On every seed, the reset restores passkey and most of the attention to the key. Averaged over seeds, it costs 0.8 points of RULER at 16k and at most 2 points at shorter lengths. We chose these layers on separate passkey prompts, not on the test prompts.
+Table~\ref{tab:reset} compares the final AdaRoPE models with the same models after the frequencies of layers 8--13 are set back to YaRN's values, without retraining. The learned temperatures and the frequencies of all other layers stay as trained. On every seed, the reset restores passkey and most of the attention to the key. Averaged over seeds, it costs 0.8 points of RULER at 16k and at most 2 points at shorter lengths. We chose these layers on separate passkey prompts, not on the test prompts. Resetting the temperatures instead leaves passkey at 0--1\%, so the failure lies in the frequencies. No smaller part is enough: on one seed, resetting a smaller block of layers restores at most 50\%, and within layers 8--13, no single range of bands restores passkey on every seed (slow bands alone: 47--86\%).
 
 \input{tables/reset}
 

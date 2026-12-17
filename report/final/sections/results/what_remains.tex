@@ -19,7 +19,7 @@
 \paragraph{Many similar keys.}
 When the context holds a single needle, AdaRoPE finds it about as often as LoRA. The gap opens when needles with other keys compete for attention (Table~\ref{tab:per-task}): the three multikey tasks account for about 70\% of it, and multikey\_2 alone for about half. The number of distractors matters. With only three of them (multikey\_1), AdaRoPE still doubles YaRN's accuracy, but when they fill the whole context (multikey\_2), it stays near zero, while LoRA answers 23\% of the prompts. No method solves multikey\_3, where the keys are long random IDs.
 
-AdaRoPE's errors on multikey\_2 show a clear pattern. In 28\% of the prompts it returns the value of a wrong needle, and 92\% of these needles come from the first tenth of the context, where chance is 10\% (Appendix, Table~\ref{tab:error-kinds}). This suggests that AdaRoPE's choice of wrong needle is strongly biased by position.
+The model's attention shows why multikey\_2 fails: heads in layers 11--13 favor the right needle over any single wrong one, but the wrong needles together still get most of their attention (Appendix~\ref{sec:additional-results}). AdaRoPE's errors show which wrong needle wins. In 28\% of the prompts it returns the value of a wrong needle, and 92\% of these come from the first tenth of the context, where chance is 10\% (Appendix, Table~\ref{tab:error-kinds}). This suggests that AdaRoPE's choice of wrong needle is strongly biased by position.
 
 % Test passkey@16k: YaRN 77%; AdaRoPE 6.0 / 0.6 / 0.8% (seeds 0/1/2); LoRA Q/K 99/99/99%; LoRA 100%; full FT 100/100/98%; DaRoPE 94/89/92%.
 % Reset test numbers: Table tab:reset (d1216_reset_s0-2). Means: passkey 92.3 (AdaRoPE 2.5), RULER 74.2/64.3/56.2 (AdaRoPE 74.9/66.3/57.0).

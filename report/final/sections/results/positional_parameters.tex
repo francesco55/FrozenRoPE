@@ -18,8 +18,10 @@
 % 85% = (57.0 - 23.9) / (62.6 - 23.9); 0.3% = 16.9K / 6.03M.
 % RULER@16k per seed: AdaRoPE 57.4/57.1/56.4, LoRA 63.2/59.5/65.2, LoRA Q/K 60.2/59.5/61.2, full FT 60.0/61.1/58.6.
 % Full FT really trained: on all 3 seeds 100% of attention/MLP/output-head weights moved (73-75% of attention/MLP after bf16 rounding, as evaluated).
+% LongLoRA: branch feat/rq4-longlora, job 9088826, lr 3e-4, one seed; LoRA r8 q/k/v/o + embeddings/norms + S2-Attn, YaRN positions, 208M trained.
+% RULER 76.9/64.2/53.2, passkey 93% over all lengths (80% at 16k), PPL 13.6/13.3/12.5.
 \paragraph{Accuracy at 16k.}
-Without changing a single pretrained weight, AdaRoPE more than doubles the RULER accuracy of tuned YaRN at 16k (Figure~\ref{fig:tradeoff}). This is about 85\% of LoRA's gain over YaRN, with only 0.3\% of LoRA's trained parameters. The remaining gap is small but consistent, since both LoRA versions beat AdaRoPE on every seed. Full fine-tuning does not widen it: although it updates all 1.48B pretrained weights, it scores about the same as LoRA Q/K.
+Without changing a single pretrained weight, AdaRoPE more than doubles the RULER accuracy of tuned YaRN at 16k (Figure~\ref{fig:tradeoff}). This is about 85\% of LoRA's gain over YaRN, with only 0.3\% of LoRA's trained parameters. The remaining gap is small but consistent, since both LoRA versions beat AdaRoPE on every seed. Full fine-tuning does not widen it: although it updates all 1.48B pretrained weights, it scores about the same as LoRA Q/K. LongLoRA \citep{chen2024longlora}, which also trains the embeddings and norms with shifted sparse attention, falls 4 points below AdaRoPE at 16k (53.2 RULER).
 
 % Short-context benchmarks: Table tab:short. Largest drops: AdaRoPE 0.9 (ARC-Easy), LoRA Q/K 3.6, LoRA 2.8, full FT 3.0.
 \paragraph{Accuracy at 4k.}
