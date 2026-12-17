@@ -30,6 +30,9 @@ Sections before "Test-split rerun" use the whole key line as the needle; where t
   (`a`) back gives 71–73%, and only the frequencies of layers 8–13 gives 92–96%. No smaller block is enough
   (layers 8–10: 39–56%, 11–13: 5–52%, 0–7: 13–45%, 14–15: 0–4%). The "temperature drift" explanation does not hold
   for passkey.
+- **The harmful frequencies only appear when trained together with the temperature.** Trained alone (temperature
+  frozen at tuned YaRN, `d1215_freq_only`, `d1216_freq_only_s{1,2}`), the frequencies keep passkey@16k at 80–96%
+  (3 seeds, test); trained alone, the temperature gives 58% (`d1215_temp_only`, 1 seed); both together (AdaRoPE) 2%.
 - **The reset holds on validation and costs almost nothing.** Resetting the frequencies of layers 8–13 raises val
   passkey from 67–69% to 96–98% on all three seeds, with val PPL +0.1 at every length and val RULER unchanged
   (65.3–66.2 vs 65.3–66.6). Resetting the frequencies of every layer is worse: passkey 82–83%, PPL@16k 13.55 → 16.8,
