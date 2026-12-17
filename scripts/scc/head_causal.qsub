@@ -1,0 +1,87 @@
+#!/bin/bash -l
+#$ -P cs599b1
+#$ -N head_causal
+#$ -l h_rt=3:00:00
+#$ -l gpus=1
+#$ -l gpu_c=8.0
+# gpu_c=8.0 (Ampere+): bf16 and flash attention. Any >=40 GB card qualifies (A100, A40, A6000, L40S, H200...).
+# GPU type is not pinned (GPU-hours are not a figure axis); add -l gpu_type=<type> only if needed.
+#$ -l gpu_memory=40G
+#$ -pe omp 8
+#$ -j y
+#$ -o logs/head_causal_$JOB_ID.log
+
+set -euo pipefail
+
+# Default: the checkout this job was submitted from (SGE sets SGE_O_WORKDIR), else your student folder.
+if [[ -z "${POSEXT_ROOT:-}" && -f "${SGE_O_WORKDIR:-}/scripts/scc/env.sh" ]]; then
+  POSEXT_ROOT="$SGE_O_WORKDIR"
+fi
+POSEXT_ROOT="${POSEXT_ROOT:-/projectnb/cs599b1/students/${USER:-$(id -un)}/FrozenRoPE}"
+cd "$POSEXT_ROOT"
+# shellcheck disable=SC1091
+source "${POSEXT_ROOT}/scripts/scc/env.sh"
+if command -v uv >/dev/null 2>&1; then
+  PY=(uv run python)
+elif [[ -x "${UV_PROJECT_ENVIRONMENT}/bin/python" ]]; then
+  PY=("${UV_PROJECT_ENVIRONMENT}/bin/python")
+else
+  echo "No uv and no venv at $UV_PROJECT_ENVIRONMENT — run scripts/scc/setup.sh first" >&2
+  exit 1
+fi
+
+# Causal tests for the per-head attention analysis (Documentation/head_attention_analysis.md).
+# Passkey at 16k only (5 depths x 10 prompts). Inference only.
+#  (a) knock-out in LoRA Q/K + pos (100% passkey): silence late needle heads vs control heads.
+#  (b) swap in pos-only (2% passkey): put YaRN-init positional values back into chosen layers.
+# Usage: qsub -v $MYENV scripts/scc/head_causal.qsub   (optional -v NAMES="a b",SWEEPS=...,OUT=...)
+SWEEPS="${SWEEPS:-/projectnb/cs599b1/projects/FrozenRoPE/FrozenRoPE/outputs/sweeps}"
+OUT="${OUT:-outputs/head_attention/causal2}"
+# Head lists by rule (posext/eval/head_sets.py `sets`), not typed in by hand (F8).
+HEAD_SETS="${HEAD_SETS:-outputs/head_attention/head_sets.json}"
+PK_N="${PK_N:-20}"   # passkey prompts per depth (5 depths -> 100 per variant)
+# POS_RUN: any pos-only run (default xpt3 seed 0), e.g. Francesco's seeds
+#   /projectnb/cs599b1/projects/FrozenRoPE/fdzeolla/FrozenRoPE/outputs/sweeps/d1214_pos_only_s1/runs/rq4_pos_only_temp_head_yarn
+POS="--run ${POS_RUN:-$SWEEPS/xpt3_pos_only/runs/rq4_pos_only_temp_head_yarn__lr3e-3}"
+LORA="--run $SWEEPS/xpt3_lora_qk_pos/runs/rq4_lora_temp_head_yarn__lr3e-4"
+heads() { "${PY[@]}" -m posext.eval.head_sets get "$HEAD_SETS" "$1"; }
+LATE_NEEDLE="$(heads late_needle)"
+LATE_GAP5="$(heads late_gap5)"
+declare -A V=(
+  # Step 5 (temperature vs frequencies), pos-only: back to the YaRN start for some parameters.
+  [pos_none]="$POS"
+  [pos_reset_temp]="$POS --reset-pos-params tau,gamma"
+  [pos_reset_freq]="$POS --reset-pos-params a"
+  [pos_reset_both]="$POS --reset-pos-params tau,gamma,a"
+  [pos_reset_temp_8_13]="$POS --reset-pos-params tau,gamma --reset-pos-layers 8,9,10,11,12,13"
+  [pos_reset_freq_8_13]="$POS --reset-pos-params a --reset-pos-layers 8,9,10,11,12,13"
+  # Finer split of the frequency reset (which layers' frequencies matter).
+  [pos_reset_freq_0_7]="$POS --reset-pos-params a --reset-pos-layers 0,1,2,3,4,5,6,7"
+  [pos_reset_freq_8_10]="$POS --reset-pos-params a --reset-pos-layers 8,9,10"
+  [pos_reset_freq_11_13]="$POS --reset-pos-params a --reset-pos-layers 11,12,13"
+  # frequency bands of layers 8-13 only (not in the default list): middle bands vs controls
+  [pos_reset_freq_8_13_b20_31]="$POS --reset-pos-params a --reset-pos-layers 8,9,10,11,12,13 --reset-pos-bands 20-31"
+  [pos_reset_freq_8_13_b0_19]="$POS --reset-pos-params a --reset-pos-layers 8,9,10,11,12,13 --reset-pos-bands 0-19"
+  [pos_reset_freq_8_13_b32_63]="$POS --reset-pos-params a --reset-pos-layers 8,9,10,11,12,13 --reset-pos-bands 32-63"
+  [pos_reset_freq_14_15]="$POS --reset-pos-params a --reset-pos-layers 14,15"
+  # Step 4 (F5): LoRA QK + pos, knock-outs vs matched random controls (same heads per layer).
+  [lora_none]="$LORA"
+  [lora_ko_late_needle]="$LORA --knockout $LATE_NEEDLE"
+  [lora_ko_late_gap5]="$LORA --knockout $LATE_GAP5"
+)
+# Layers 11 and 12 have 8 of 16 heads in late_needle, so a matched draw takes all 8 others there;
+# only layer 13 varies between draws, hence 3 draws are enough.
+for s in 0 1 2; do
+  V[lora_ko_random_late_needle_s$s]="$LORA --knockout-random-like $LATE_NEEDLE --knockout-seed $s"
+done
+DEFAULT_NAMES="pos_none pos_reset_temp pos_reset_freq pos_reset_both pos_reset_temp_8_13 pos_reset_freq_8_13 \
+lora_none lora_ko_late_needle lora_ko_late_gap5 \
+lora_ko_random_late_needle_s0 lora_ko_random_late_needle_s1 lora_ko_random_late_needle_s2"
+# Every variant: passkey@16k, same prompts (--paired-seeds, same lengths), digit needle, per-row stats.
+for name in ${NAMES:-$DEFAULT_NAMES}; do
+  if [[ -f "$OUT/${name}.json" ]]; then echo "skip $name (done)"; continue; fi
+  # shellcheck disable=SC2086
+  "${PY[@]}" -m posext.eval.head_attention run ${V[$name]} --device cuda \
+    --task passkey --lengths 16384 --n-per-cell "$PK_N" --paired-seeds --row-stats --out "$OUT/${name}.json"
+done
+"${PY[@]}" -m posext.eval.head_attention summarize "$OUT"/*.json

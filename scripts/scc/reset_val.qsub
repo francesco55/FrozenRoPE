@@ -1,0 +1,66 @@
+#!/bin/bash -l
+#$ -P cs599b1
+#$ -N reset_val
+#$ -l h_rt=6:00:00
+#$ -l gpus=1
+#$ -l gpu_c=8.0
+#$ -l gpu_memory=40G
+#$ -pe omp 8
+#$ -j y
+#$ -o logs/reset_val_$JOB_ID.log
+# Validation evals of a trained run with some positional parameters reset to their initial values
+# (option 1 of the head-attention follow-up: reset the frequencies of layers 8-13 in pos-only).
+# Same settings as the pipeline's validation stage (posext/pipeline.py), so the results compare directly
+# with the run's own val_ppl.json / val_passkey.json / val_ruler.json:
+#   PG-19 validation PPL 4k/8k/16k, 50 sequences; passkey v2 seed 0, 100 per (length, depth);
+#   RULER validation, 8 NIAH tasks x 4k/8k/16k, 100 each.
+# Usage: qsub -v RUN=<run dir>,NAME=<short name>[,RESET_PARAMS=a][,RESET_LAYERS=8,9,...] scripts/scc/reset_val.qsub
+#   (no RESET_* = the run itself, e.g. for runs without val_ruler.json). Output: outputs/reset_val/<NAME>/.
+#   Note: qsub -v splits on commas, so pass RESET_LAYERS as 8-13 style ranges: RESET_LAYERS=8-13.
+
+set -euo pipefail
+
+# Default: the checkout this job was submitted from (SGE sets SGE_O_WORKDIR), else your student folder.
+if [[ -z "${POSEXT_ROOT:-}" && -f "${SGE_O_WORKDIR:-}/scripts/scc/env.sh" ]]; then
+  POSEXT_ROOT="$SGE_O_WORKDIR"
+fi
+POSEXT_ROOT="${POSEXT_ROOT:-/projectnb/cs599b1/students/${USER:-$(id -un)}/FrozenRoPE}"
+cd "$POSEXT_ROOT"
+# shellcheck disable=SC1091
+source "${POSEXT_ROOT}/scripts/scc/env.sh"
+if command -v uv >/dev/null 2>&1; then
+  PY=(uv run python)
+elif [[ -x "${UV_PROJECT_ENVIRONMENT}/bin/python" ]]; then
+  PY=("${UV_PROJECT_ENVIRONMENT}/bin/python")
+else
+  echo "No uv and no venv at $UV_PROJECT_ENVIRONMENT — run scripts/scc/setup.sh first" >&2
+  exit 1
+fi
+
+: "${RUN:?set RUN=<run dir>}"
+: "${NAME:?set NAME=<short name>}"
+OUT="${OUT:-outputs/reset_val/$NAME}"
+mkdir -p "$OUT"
+# RESET_LAYERS: a-b range or single layer (qsub -v cannot carry commas)
+LAYERS=""
+if [[ -n "${RESET_LAYERS:-}" ]]; then
+  if [[ "$RESET_LAYERS" == *-* ]]; then LAYERS="$(seq -s, "${RESET_LAYERS%-*}" "${RESET_LAYERS#*-}")"; else LAYERS="$RESET_LAYERS"; fi
+fi
+MODEL=(--run "$RUN")
+if [[ -n "${RESET_PARAMS:-}" ]]; then MODEL+=(--reset-pos-params "$RESET_PARAMS"); fi
+if [[ -n "$LAYERS" ]]; then MODEL+=(--reset-pos-layers "$LAYERS"); fi
+echo "model: ${MODEL[*]}  out: $OUT"
+
+if [[ ! -f "$OUT/val_ppl.json" ]]; then
+  "${PY[@]}" -m posext.eval.ppl "${MODEL[@]}" --split validation --lengths 4096,8192,16384 \
+    --max-sequences 50 --device cuda --out "$OUT/val_ppl.json"
+fi
+if [[ ! -f "$OUT/val_passkey.json" ]]; then
+  "${PY[@]}" -m posext.eval.passkey "${MODEL[@]}" --seed 0 --n-per-cell 100 --device cuda \
+    --out "$OUT/val_passkey.json"
+fi
+# resumable: predictions in $OUT/ruler_val (the fingerprint includes the reset)
+"${PY[@]}" -m posext.eval.ruler run "${MODEL[@]}" --split validation --device cuda --tag "$NAME" \
+  --pred-dir "$OUT/ruler_val" --out "$OUT/val_ruler.json" \
+  --tasks niah_single_1,niah_single_2,niah_single_3,niah_multikey_1,niah_multikey_2,niah_multikey_3,niah_multivalue,niah_multiquery \
+  --lengths 4096,8192,16384

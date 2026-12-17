@@ -28,6 +28,38 @@ def add_model_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--beta-fast", type=float, default=32.0)
     p.add_argument("--beta-slow", type=float, default=1.0)
     p.add_argument("--attention-factor", type=float, default=None)
+    p.add_argument("--reset-pos-layers", default="",
+                   help="trained run only: layers whose positional params go back to init (YaRN for YaRN-init "
+                        "runs), e.g. 8,9,10,11,12,13; all layers if only --reset-pos-params is given")
+    p.add_argument("--reset-pos-params", default="",
+                   help="trained run only: reset only these positional params, e.g. a (frequencies) or tau,gamma")
+    p.add_argument("--reset-pos-bands", default="",
+                   help="trained run only, with --reset-pos-params a: reset only these rotary bands (0..63), "
+                        "e.g. 20-31 or 20,21,22")
+
+
+def _int_list(text: str) -> list[int]:
+    """'8,9,10' or '20-31' (or a mix) -> sorted unique ints."""
+    out: set[int] = set()
+    for part in (x.strip() for x in text.split(",")):
+        if not part:
+            continue
+        lo, sep, hi = part.partition("-")
+        out.update(range(int(lo), int(hi) + 1) if sep else [int(lo)])
+    return sorted(out)
+
+
+def reset_spec(args: argparse.Namespace) -> dict[str, Any] | None:
+    """The positional reset asked for by --reset-pos-layers / --reset-pos-params, or None."""
+    layers = [int(x) for x in getattr(args, "reset_pos_layers", "").split(",") if x.strip()]
+    params = [x.strip() for x in getattr(args, "reset_pos_params", "").split(",") if x.strip()]
+    bands = _int_list(getattr(args, "reset_pos_bands", ""))
+    if not layers and not params and not bands:
+        return None
+    spec: dict[str, Any] = {"params": params or "all", "layers": layers or "all"}
+    if bands:  # only when given, so earlier fingerprints and tags stay the same
+        spec["bands"] = bands
+    return spec
 
 
 def pos_from_args(args: argparse.Namespace) -> dict[str, Any]:
@@ -47,7 +79,10 @@ def pos_from_args(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def model_source(args: argparse.Namespace) -> str | dict[str, Any]:
-    """What was evaluated, for result JSONs."""
+    """What was evaluated, for result JSONs. A reset run is a dict, so it can't pass for the run."""
+    spec = reset_spec(args)
+    if spec is not None:
+        return {"run": str(args.run), "reset_pos": spec}
     return str(args.run) if args.run else pos_from_args(args)
 
 
@@ -77,7 +112,11 @@ def model_fingerprint(args: argparse.Namespace) -> dict[str, Any]:
         names = [WEIGHTS_FILE, CONFIG_FILE] + sorted(
             p.name for p in run.glob("*.safetensors") if p.name != WEIGHTS_FILE
         )
-        return {"sha256": {name: _file_sha256(run / name) for name in names}}
+        fp: dict[str, Any] = {"sha256": {name: _file_sha256(run / name) for name in names}}
+        spec = reset_spec(args)
+        if spec is not None:
+            fp["reset_pos"] = spec  # a reset model must not resume the trained model's predictions
+        return fp
     return {"base_model": args.model, "pos": json.loads(json.dumps(pos_from_args(args)))}
 
 
@@ -86,7 +125,19 @@ def load_eval_model(args: argparse.Namespace):
     device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
     if args.run:
         model = load_trained(args.run, device=device, attn_implementation=args.attn)
+        spec = reset_spec(args)
+        if spec is not None:
+            from posext.models.build import reset_positional
+
+            reset_positional(
+                model,
+                None if spec["layers"] == "all" else spec["layers"],
+                None if spec["params"] == "all" else spec["params"],
+                spec.get("bands"),
+            )
     else:
+        if reset_spec(args) is not None:
+            raise ValueError("--reset-pos-* needs a trained run (--run)")
         model = load_model(
             args.model,
             pos=pos_from_args(args),

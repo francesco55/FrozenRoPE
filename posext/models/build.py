@@ -255,6 +255,16 @@ def read_positional_config(run_dir: str | Path) -> dict[str, Any]:
     return meta
 
 
+def _canonical_posext(d: dict[str, Any]) -> dict[str, Any]:
+    """A posext config dict in canonical form, for comparing saved and model configs.
+
+    Optional fields added after runs were saved (e.g. `darope.length`) are missing from older
+    `positional_config.json` files and stored as null in others; parsing both sides through
+    `PosConfig` fills the defaults, so those compare equal while real differences still raise.
+    """
+    return PosConfig.from_dict(d).to_dict()
+
+
 @torch.no_grad()
 def load_positional(model: Olmo2PosExtForCausalLM, run_dir: str | Path) -> None:
     """Load trained positional parameters into `model`, strictly.
@@ -264,11 +274,12 @@ def load_positional(model: Olmo2PosExtForCausalLM, run_dir: str | Path) -> None:
     untrained (identity) model.
     """
     meta = read_positional_config(run_dir)
-    if meta["posext"] != model.config.posext:
+    saved_pos, model_pos = _canonical_posext(meta["posext"]), _canonical_posext(model.config.posext)
+    if saved_pos != model_pos:
         diff = {
-            k: (meta["posext"].get(k), model.config.posext.get(k))
-            for k in set(meta["posext"]) | set(model.config.posext)
-            if meta["posext"].get(k) != model.config.posext.get(k)
+            k: (saved_pos.get(k), model_pos.get(k))
+            for k in set(saved_pos) | set(model_pos)
+            if saved_pos.get(k) != model_pos.get(k)
         }
         raise ValueError(f"Saved posext config differs from the model's (saved, model): {diff}")
     saved = load_file(Path(run_dir) / WEIGHTS_FILE)
@@ -329,7 +340,55 @@ def load_trained(
     load_positional(model, run_dir)
     if is_full_ft:
         load_full(model, run_dir)
+    from posext.longlora import load_longlora
     from posext.rq4 import load_lora
 
     load_lora(model, run_dir)
+    load_longlora(model, run_dir)  # no-op unless the run trained LongLoRA embedding / norms
     return model
+
+
+@torch.no_grad()
+def reset_positional(
+    model, layers: list[int] | None = None, params: list[str] | None = None, bands: list[int] | None = None
+) -> None:
+    """Put some learned positional parameters back to their initial values, in place.
+
+    For a run trained from `init_from_yarn` the initial values are YaRN's (frequencies + attention
+    scaling), so with every parameter and layer reset the model is `yarn` mode exactly (fp32).
+    `layers` = layer indices (None = all); `params` = parameter names, e.g. ["tau", "gamma"]
+    (temperature only) or ["a"] (frequencies only); None = all. Only per-layer parameters
+    (first dim = n_layers) can be reset by layer. `bands` = rotary band indices (None = all); only
+    parameters with a band dimension (last dim = head_dim / 2, i.e. the frequencies `a`) can be reset by
+    band, so with bands every selected parameter must have one. Accepts a peft-wrapped model (RQ4 LoRA runs).
+    """
+    base = model.get_base_model() if hasattr(model, "get_base_model") else model
+    pe = base.model.posext
+    names = dict(pe.named_parameters())
+    if params is not None:
+        unknown = sorted(set(params) - set(names))
+        if unknown:
+            raise ValueError(f"no positional parameter(s) {unknown}; this run has {sorted(names)}")
+    saved = {k: v.detach().clone() for k, v in names.items()}
+    pe.reset_parameters()
+    fresh = {k: v.detach().clone() for k, v in pe.named_parameters()}
+    for k, v in pe.named_parameters():
+        v.copy_(saved[k])
+    layers = list(range(pe.n_layers)) if layers is None else layers
+    n_bands = pe.inv_freq.shape[-1]
+    if bands is not None:
+        bad = [j for j in bands if not 0 <= j < n_bands]
+        if bad:
+            raise ValueError(f"band(s) {bad} out of range 0..{n_bands - 1}")
+    for k, v in pe.named_parameters():
+        if params is not None and k not in params:
+            continue
+        if v.shape[0] != pe.n_layers:
+            raise ValueError(f"posext.{k} is not per layer (shape {tuple(v.shape)}); cannot reset by layer")
+        if bands is not None and v.shape[-1] != n_bands:
+            raise ValueError(f"posext.{k} has no band dimension (shape {tuple(v.shape)}); cannot reset by band")
+        for layer in layers:
+            if bands is None:
+                v[layer] = fresh[k][layer]
+            else:
+                v[layer][..., bands] = fresh[k][layer][..., bands]

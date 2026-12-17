@@ -1,0 +1,95 @@
+#!/bin/bash -l
+#$ -P cs599b1
+#$ -N head_attn
+#$ -l h_rt=8:00:00
+#$ -l gpus=1
+#$ -l gpu_c=8.0
+# gpu_c=8.0 (Ampere+): bf16 and flash attention. Any >=40 GB card qualifies (A100, A40, A6000, L40S, H200...).
+# GPU type is not pinned (GPU-hours are not a figure axis); add -l gpu_type=<type> only if needed.
+#$ -l gpu_memory=40G
+#$ -pe omp 8
+#$ -j y
+#$ -o logs/head_attn_$JOB_ID.log
+
+set -euo pipefail
+
+# Default: the checkout this job was submitted from (SGE sets SGE_O_WORKDIR), else your student folder.
+if [[ -z "${POSEXT_ROOT:-}" && -f "${SGE_O_WORKDIR:-}/scripts/scc/env.sh" ]]; then
+  POSEXT_ROOT="$SGE_O_WORKDIR"
+fi
+POSEXT_ROOT="${POSEXT_ROOT:-/projectnb/cs599b1/students/${USER:-$(id -un)}/FrozenRoPE}"
+cd "$POSEXT_ROOT"
+# shellcheck disable=SC1091
+source "${POSEXT_ROOT}/scripts/scc/env.sh"
+if command -v uv >/dev/null 2>&1; then
+  PY=(uv run python)
+elif [[ -x "${UV_PROJECT_ENVIRONMENT}/bin/python" ]]; then
+  PY=("${UV_PROJECT_ENVIRONMENT}/bin/python")
+else
+  echo "No uv and no venv at $UV_PROJECT_ENVIRONMENT — run scripts/scc/setup.sh first" >&2
+  exit 1
+fi
+
+# Per-head attention diagnostics (posext/eval/head_attention.py) for 6 models:
+# stock, tuned YaRN and the xpt3 arms pos-only, LoRA Q/K + pos, LoRA all + pos, FFT + pos (all six by default;
+# NAMES picks a subset). Inference only.
+# Usage: qsub scripts/scc/head_attention.qsub   (optional -v SWEEPS=<dir>,OUT=<dir>,NAMES="a b",SPLIT=test,N=100,PK_N=20)
+# RULER uses 48 new tokens: single_3/multikey_3 answers are UUIDs (16 tokens cut them off).
+SWEEPS="${SWEEPS:-/projectnb/cs599b1/projects/FrozenRoPE/FrozenRoPE/outputs/sweeps}"
+OUT="${OUT:-outputs/head_attention}"
+SPLIT="${SPLIT:-validation}"   # RULER split
+N="${N:-25}"                  # RULER samples per (task, length)
+PK_N="${PK_N:-10}"            # passkey prompts per (length, depth)
+TASKS="${TASKS:-passkey ruler}"  # which parts to run; "multikey" = multikey_1/2/3 at 16k only (logit margin)
+# PK_NEW=1: passkey with paired prompts across runs and per-answer-row stats (digit needle is always on
+# since 2026-12-16). Off by default so reruns of older settings stay comparable.
+PK_FLAGS=""
+if [[ "${PK_NEW:-0}" == 1 ]]; then PK_FLAGS="--paired-seeds --row-stats"; fi
+D1214="${D1214:-/projectnb/cs599b1/projects/FrozenRoPE/fdzeolla/FrozenRoPE/outputs/sweeps}"  # Francesco's runs
+YARN=(--pos-mode yarn --factor 4.0 --beta-fast 64.0 --beta-slow 2.0 --attention-factor 1.2)
+declare -A MODELS=(
+  [stock]="--pos-mode none"
+  [yarn_tuned]="${YARN[*]}"
+  [pos_only]="--run $SWEEPS/xpt3_pos_only/runs/rq4_pos_only_temp_head_yarn__lr3e-3"
+  [lora_qk_pos]="--run $SWEEPS/xpt3_lora_qk_pos/runs/rq4_lora_temp_head_yarn__lr3e-4"
+  [lora_all_pos]="--run $SWEEPS/xpt3_lora_all_pos/runs/rq4_lora_all_temp_head_yarn__lr1e-4"
+  [fft_pos]="--run $SWEEPS/xpt3_fft_pos/runs/rq4_fft_temp_head_yarn__lr_backbone3e-5"
+  # earlier pos-only checkpoints (test passkey@16k ~78% vs 6% final; Francesco's xpt3_pos_only_snap_* sweeps)
+  [pos_snap_lr3e-3_s100]="--run $SWEEPS/xpt3_pos_only/runs/rq4_pos_only_temp_head_yarn__lr3e-3/snapshots/step_100"
+  [pos_snap_lr1e-3_s200]="--run $SWEEPS/xpt3_pos_only/runs/rq4_pos_only_temp_head_yarn__lr1e-3/snapshots/step_200"
+  # LoRA QK on a subset of layers (configs/rq4/lora_qk_L*_temp_head_yarn.yaml, trained in this checkout)
+  [lora_L0_5]="--run outputs/rq4_lora_qk_L0_5_temp_head_yarn"
+  [lora_L8_13]="--run outputs/rq4_lora_qk_L8_13_temp_head_yarn"
+  [lora_L11_13]="--run outputs/rq4_lora_qk_L11_13_temp_head_yarn"
+  # Francesco's "+ YaRN" arms (the report's comparison) and extra pos-only seeds (d1214_*).
+  # Seed 0 of LoRA QK/all + YaRN is in the old checkout (xp_*, not group-readable yet).
+  [pos_only_s1]="--run $D1214/d1214_pos_only_s1/runs/rq4_pos_only_temp_head_yarn"
+  [pos_only_s2]="--run $D1214/d1214_pos_only_s2/runs/rq4_pos_only_temp_head_yarn"
+  [lora_qk_yarn_s1]="--run $D1214/d1214_lora_qk_yarn_s1/runs/rq4_lora_qk_yarn_tuned"
+  [lora_qk_yarn_s2]="--run $D1214/d1214_lora_qk_yarn_s2/runs/rq4_lora_qk_yarn_tuned"
+  [lora_all_yarn_s1]="--run $D1214/d1214_lora_all_yarn_s1/runs/rq4_lora_all_yarn_tuned"
+  [lora_all_yarn_s2]="--run $D1214/d1214_lora_all_yarn_s2/runs/rq4_lora_all_yarn_tuned"
+  [fft_yarn]="--run $D1214/d1214_fft_yarn/runs/rq4_fft_yarn_tuned__lr1e-5"  # selected lr (selection.json)
+  [fft_yarn_s1]="--run $D1214/d1214_fft_yarn_s1/runs/rq4_fft_yarn_tuned"
+  [fft_yarn_s2]="--run $D1214/d1214_fft_yarn_s2/runs/rq4_fft_yarn_tuned"
+)
+# NAMES picks a subset, e.g. -v NAMES="pos_only lora_qk_pos"
+for name in ${NAMES:-stock yarn_tuned pos_only lora_qk_pos lora_all_pos fft_pos}; do
+  if [[ " $TASKS " == *" passkey "* && ! -f "$OUT/${name}_passkey.json" ]]; then
+    # shellcheck disable=SC2086
+    "${PY[@]}" -m posext.eval.head_attention run ${MODELS[$name]} --device cuda \
+      --task passkey --lengths 4096 16384 --n-per-cell "$PK_N" $PK_FLAGS --out "$OUT/${name}_passkey.json"
+  fi
+  if [[ " $TASKS " == *" ruler "* && ! -f "$OUT/${name}_ruler.json" ]]; then
+    # shellcheck disable=SC2086
+    "${PY[@]}" -m posext.eval.head_attention run ${MODELS[$name]} --device cuda \
+      --task ruler --lengths 4096 16384 --n "$N" --split "$SPLIT" --max-new-tokens 48 --out "$OUT/${name}_ruler.json"
+  fi
+  if [[ " $TASKS " == *" multikey "* && ! -f "$OUT/${name}_multikey.json" ]]; then
+    # shellcheck disable=SC2086
+    "${PY[@]}" -m posext.eval.head_attention run ${MODELS[$name]} --device cuda \
+      --task niah_multikey_1,niah_multikey_2,niah_multikey_3 --lengths 16384 --n "$N" --split "$SPLIT" \
+      --max-new-tokens 48 --out "$OUT/${name}_multikey.json"
+  fi
+done
+"${PY[@]}" -m posext.eval.head_attention summarize "$OUT"/*.json

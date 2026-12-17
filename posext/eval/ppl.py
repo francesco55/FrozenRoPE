@@ -17,7 +17,7 @@ import torch
 from torch.utils.data import DataLoader, TensorDataset
 
 from posext.data import Collator, load_pg19_chunks
-from posext.eval.common import add_model_args, load_eval_model
+from posext.eval.common import add_model_args, load_eval_model, model_source, reset_spec
 from posext.loss import chunked_lm_cross_entropy
 
 logger = logging.getLogger("posext.eval.ppl")
@@ -113,7 +113,7 @@ def main(argv: list[str] | None = None) -> None:
         max_sequences=args.max_sequences,
         seed=args.seed,
     )
-    results["source"] = str(args.run) if args.run else {"pos_mode": args.pos_mode}
+    results["source"] = model_source(args) if reset_spec(args) else (str(args.run) if args.run else {"pos_mode": args.pos_mode})
     text = json.dumps(results, indent=2)
     print(text)
     if args.out:

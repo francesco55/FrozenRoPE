@@ -34,6 +34,7 @@ from transformers.utils import can_return_tuple
 from transformers.utils.generic import TransformersKwargs, check_model_inputs
 
 from .positional import PosConfig, PositionalEncoding, apply_rotary
+from .s2attn import s2_attention_interface
 
 
 # posext: config with the positional block.
@@ -156,6 +157,7 @@ class Olmo2PosExtAttention(nn.Module):
         # submodule, because one PositionalEncoding is shared by all layers and is registered once
         # on the backbone (model.model.posext).
         object.__setattr__(self, "_posext", None)
+        self.s2_group: Optional[int] = None  # posext: LongLoRA S2-Attn group size (s2attn.py), training only
 
     def forward(
         self,
@@ -201,6 +203,8 @@ class Olmo2PosExtAttention(nn.Module):
         attention_interface: Callable = eager_attention_forward
         if self.config._attn_implementation != "eager":
             attention_interface = ALL_ATTENTION_FUNCTIONS[self.config._attn_implementation]
+        if self.s2_group is not None and self.training and key_states.shape[-2] == query_states.shape[-2]:
+            attention_interface = s2_attention_interface  # posext: LongLoRA S2-Attn (never when decoding)
 
         attn_output, attn_weights = attention_interface(
             self,
