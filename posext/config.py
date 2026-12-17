@@ -9,6 +9,7 @@ from typing import Any
 
 import yaml
 
+from posext.longlora import LongLoraSettings
 from posext.models.build import DEFAULT_MODEL
 from posext.models.positional import PosConfig
 from posext.rq4 import LoraSettings
@@ -132,6 +133,7 @@ class ExperimentConfig:
     wandb: WandbConfig = field(default_factory=WandbConfig)
     val: ValConfig = field(default_factory=ValConfig)
     lora: LoraSettings = field(default_factory=LoraSettings)
+    longlora: LongLoraSettings = field(default_factory=LongLoraSettings)  # RQ4 LongLoRA, off by default
     seed: int | None = None  # if set, overrides train.seed
 
     def __post_init__(self) -> None:
@@ -149,10 +151,13 @@ class ExperimentConfig:
             self.val = _from_dict(ValConfig, self.val)
         if isinstance(self.lora, dict):
             self.lora = _from_dict(LoraSettings, self.lora)
+        if isinstance(self.longlora, dict):
+            self.longlora = _from_dict(LongLoraSettings, self.longlora)
         if self.seed is not None:
             self.train.seed = self.seed
         if self.train.full_ft and self.lora.enabled:
             raise ValueError("train.full_ft and lora.enabled are mutually exclusive")
+        self.longlora.validate(lora_enabled=self.lora.enabled, seq_len=self.data.seq_len, snapshots=self.val.enabled and self.val.snapshots)
         # Validate pos early so typos fail before downloading weights.
         PosConfig.from_dict(self.pos)
 
@@ -171,6 +176,8 @@ class ExperimentConfig:
             "val": asdict(self.val),
             "lora": asdict(self.lora),
             "seed": self.train.seed,
+            # Only when on, so every other config (and saved sweep plans) keep their exact dict.
+            **({"longlora": asdict(self.longlora)} if self.longlora.enabled else {}),
         }
 
 

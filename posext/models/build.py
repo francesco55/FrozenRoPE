@@ -340,9 +340,11 @@ def load_trained(
     load_positional(model, run_dir)
     if is_full_ft:
         load_full(model, run_dir)
+    from posext.longlora import load_longlora
     from posext.rq4 import load_lora
 
     load_lora(model, run_dir)
+    load_longlora(model, run_dir)  # no-op unless the run trained LongLoRA embedding / norms
     return model
 
 

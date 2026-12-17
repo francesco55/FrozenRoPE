@@ -27,6 +27,7 @@ from posext.config import ExperimentConfig, load_config
 from posext.data import Collator, load_pg19_chunks
 from posext.eval.passkey import PasskeyPrompt, evaluate_passkey, generate_passkey_prompts
 from posext.eval.ppl import perplexity_on_chunks
+from posext.longlora import is_embed_norm, load_longlora, prepare_longlora, save_longlora
 from posext.loss import chunked_lm_cross_entropy
 from posext.models import (
     enable_gradient_checkpointing,
@@ -201,10 +202,13 @@ def _param_groups(
 ]:
     """Split trainable params into freq / temperature / LoRA / backbone (per-group clip/LR)."""
     freq, temp, lora, backbone = [], [], [], []
+    has_adapters = any(is_lora(n) for n, _ in model.named_parameters())
     for name, param in model.named_parameters():
         if not param.requires_grad:
             continue
-        if is_lora(name):
+        # LongLoRA: trainable embedding / norms (frozen unless longlora.train_embed_norm) share
+        # the adapter group.
+        if is_lora(name) or (has_adapters and is_embed_norm(name)):
             lora.append(param)
             continue
         if not is_positional(name):
@@ -343,6 +347,7 @@ def save_train_checkpoint(
     if validation is not None:
         extra["validation"] = validation
     save_positional(model, out_dir, extra=extra)
+    save_longlora(model, out_dir, cfg.longlora)  # no-op unless longlora: is set
     state: dict[str, Any] = {"step": step, "optimizer": optimizer.state_dict(), "seed": cfg.train.seed}
     if train_seconds is not None:
         state["train_seconds"] = train_seconds
@@ -435,6 +440,7 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
     )
     apply_lora(model, cfg.lora)
     freeze_backbone(model, train_lora=cfg.lora.enabled, full_ft=cfg.train.full_ft)
+    prepare_longlora(model, cfg.longlora)  # no-op unless longlora: is set
     enable_gradient_checkpointing(model)
     model.train()
     counts = log_parameter_counts(model)
@@ -456,6 +462,7 @@ def train(cfg: ExperimentConfig, *, device: torch.device, no_wandb: bool = False
         # Adapters were injected above; reload their tensors if a previous run saved them.
         if cfg.lora.enabled and (out_dir / "lora.safetensors").is_file():
             load_lora_weights(model, out_dir)
+        load_longlora(model, out_dir)  # no-op unless the run trained LongLoRA embedding / norms
         optimizer.load_state_dict(state["optimizer"])
         start_step = int(state["step"])
         train_seconds = state.get("train_seconds")  # None: checkpoint from before cost logging
