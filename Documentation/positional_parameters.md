@@ -1,7 +1,5 @@
 # The positional parameters: a guide
 
-> **Note 2026-12-14:** also see `darope_temp` (DaRoPE + temperature) and `darope.length` (4L = 16384 is the RQ3 main setting) in `CLAUDE.md`; not covered below.
-
 A short orientation to what `posext` adds to OLMo-2, why, and where it lives in the code.
 For the research questions, see the proposal; for engineering rules, see `CLAUDE.md`.
 
@@ -34,7 +32,7 @@ What happens inside each attention layer, step by step:
 | 1. Project and normalize | q, k, v from the hidden state; QK-norm on q and k | **Same** |
 | 2. Rotation angles | Computed **once** for the whole model from `position_ids` and fixed θ, shared by all 16 layers | Computed **in each layer** by `model.model.posext`, from that layer's own parameters, `position_ids` and (DaRoPE only) the hidden state |
 | 3. Rotate q and k | RoPE rotation | **Same** rotation, same place, with this layer's angles |
-| 4. Temperature | None | `learned_freq_temp` only: multiply each head's queries by its temperature |
+| 4. Temperature | None | `learned_freq_temp` and `darope_temp`: multiply each head's queries by its temperature |
 | 5. Attention | SDPA / FlashAttention kernel | **Same** kernel |
 | Learned positional numbers | None (θ is a constant) | Depends on the mode: see the table below |
 
@@ -57,9 +55,13 @@ What happens inside each attention layer, step by step:
 | `learned_freq` | learn a speed for every band | 64 (shared) · 1,024 (per layer) · 16,384 (per head) |
 | `learned_freq_temp` | as above, plus a learned per-head temperature | + 256 (constant) or 512 (AdaScale) |
 | `darope` | slow bands use a learned, content-dependent position | 524,544 |
+| `darope_temp` | as above, plus a learned per-head temperature (our addition) | + 256 (constant) or 512 (AdaScale) |
 
-The first three are training-free baselines; the last three are what we train. For scale,
+The first three are training-free baselines; the last four are what we train. For scale,
 OLMo-2-1B has 1.485 billion frozen parameters.
+
+**In the report:** AdaRoPE is `learned_freq_temp`, per head, AdaScale, started at tuned YaRN (`configs/rq4/pos_only_temp_head_yarn.yaml` with
+tuned YaRN settings). DaRoPE is `darope_temp` started at tuned YaRN (`configs/rq3/darope_temp_yarn.yaml`).
 
 ## The learned parameters, one by one
 
@@ -67,9 +69,9 @@ OLMo-2-1B has 1.485 billion frozen parameters.
 exp(*a_j*) · θ_j instead of θ_j. *a* = 0 means "unchanged"; *a* < 0 slows a band down (which
 is what YaRN does by hand to slow bands). **Granularity** sets how many independent copies
 exist: one set for the whole model (`shared`), one per layer, or one per head per layer.
-RQ1 asks which granularity is needed.
+Per head works best when training starts at YaRN.
 
-**Temperature** (`learned_freq_temp`). A per-head number that multiplies the **query**,
+**Temperature** (`learned_freq_temp`, `darope_temp`). A per-head number that multiplies the **query**,
 making that head's attention sharper (>1) or flatter (<1). With 16k keys, softmax spreads
 attention more thinly than with 4k ("dilution"), and a temperature can counter that.
 - `constant`: one learned number per head.
@@ -81,23 +83,28 @@ attention more thinly than with 4k ("dilution"), and a temperature can counter t
   can't learn how λ should grow with length (it only duplicates τ as a constant scale).
   RQ2 was cut (2026-12-14), so this only matters if PoSE comes back. `CLAUDE.md` has the full explanation.
 
-**DaRoPE coordinates** (`darope`, RQ3). On slow bands only, the position *m* is replaced
+**DaRoPE coordinates** (`darope`, `darope_temp`). On slow bands only, the position *m* is replaced
 by a learned coordinate *c* = 4096 · sigmoid(**w** · x + α · logit((*m* + 0.5)/4096)),
 where *x* is the token's hidden state. **w** (2048 numbers per head) lets the coordinate
 depend on content, so related tokens can be placed "close" however far apart they are in
 the text. α scales the ordinary position term. Positions ≥ 4096 saturate instead of
 producing unseen angles. Fast bands keep normal RoPE.
 
-## Why everything starts at "identity"
+That is the published form. On a frozen model it does not extend the context, and neither does stretching the coordinate to 16k
+(`darope.length: 16384`). The version in the report changes two things, so that it starts as tuned YaRN:
+- `darope.prior_length: 16384`: the position term becomes logit((*m* + 0.5)/16384), so all 16k positions fit below 4096.
+- `darope.fast_bands: yarn`: the fast bands use YaRN's fixed frequencies instead of stock RoPE's.
 
-Every learned parameter is initialized so the model is **exactly** stock OLMo-2:
-*a* = 0, τ = 1 and γ = 0 (or log τ = 0), **w** = 0 and α = 1. So any improvement after training
-was learned rather than built in, which is the point of comparing against YaRN.
+## Starting point: "identity" or YaRN
+
+By default, every learned parameter is initialized so the model is **exactly** stock OLMo-2:
+*a* = 0, τ = 1 and γ = 0 (or log τ = 0), **w** = 0 and α = 1. With `pos.init_from_yarn: true`, frequencies
+and temperature start at YaRN's values instead, and the untrained model equals `yarn` mode exactly. All trained methods in the report start
+from tuned YaRN: per-head parameters learn poorly from identity in 500 steps.
 
 This is checked by comparing logits with the stock model (also with gapped position ids).
 All modes match exactly, except DaRoPE, which differs by ~3e-7 on a tiny model and ~2e-4 on
-the real one (logits ~25) from float rounding. `tests/test_identity.py` (Step 3) will make
-this a permanent test.
+the real one (logits ~25) from float rounding. `tests/test_identity.py` checks this.
 
 ## Practical rules
 

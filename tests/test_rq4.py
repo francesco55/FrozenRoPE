@@ -8,7 +8,7 @@ import pytest
 import torch
 
 from posext.config import config_from_dict, load_config
-from posext.models.build import count_parameters, freeze_backbone, is_lora, load_trained, save_positional
+from posext.models.build import freeze_backbone, is_lora, save_positional
 from posext.rq4 import LoraSettings, apply_lora, has_lora, load_lora, save_lora
 from posext.train import build_optimizer, clip_gradients, forward_loss
 from tests.conftest import TINY, make_posext
@@ -44,7 +44,7 @@ def test_lora_save_load_roundtrip(tmp_path: Path) -> None:
         for n, p in model.named_parameters():
             if is_lora(n):
                 p.add_(0.1)
-            if n.endswith("posext.a") or n.endswith("posext.log_tau"):
+            if n.endswith(("posext.a", "posext.log_tau")):
                 p.add_(0.2)
     settings = LoraSettings(enabled=True, r=4, alpha=8, target_modules=["q_proj", "k_proj"])
     save_positional(
@@ -115,8 +115,8 @@ def test_rq4_configs_load() -> None:
     assert not ctrl.lora.enabled
     yarn = load_config(root / "configs/rq4/lora_qk_yarn_tuned.yaml")
     assert yarn.lora.enabled and yarn.pos["mode"] == "yarn" and yarn.lora.target_modules == ["q_proj", "k_proj"]
-    all_pi = load_config(root / "configs/rq4/lora_all_pi.yaml")
-    assert all_pi.pos["mode"] == "pi" and "v_proj" in all_pi.lora.target_modules
+    lora_all = load_config(root / "configs/rq4/lora_all_yarn_tuned.yaml")
+    assert lora_all.pos["mode"] == "yarn" and "v_proj" in lora_all.lora.target_modules
     fft_y = load_config(root / "configs/rq4/fft_yarn_tuned.yaml")
     assert fft_y.train.full_ft and not fft_y.lora.enabled
     fft_p = load_config(root / "configs/rq4/fft_temp_head_yarn.yaml")

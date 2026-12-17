@@ -168,7 +168,7 @@ def test_resume_keeps_history_up_to_checkpoint(tmp_path: Path, offline: None) ->
 
 
 def test_cost_summary_in_train_summary(tmp_path: Path, offline: None) -> None:
-    """train_summary.json carries the cost block (handoff item 4); train_seconds adds up over a resume."""
+    """train_summary.json carries the cost block; train_seconds adds up over a resume."""
     out = tr.train(make_cfg(tmp_path / "run", steps=4, val={"every": 0}), device=torch.device("cpu"), no_wandb=True)
     cost = json.loads((out / "train_summary.json").read_text())["cost"]
     assert cost["mode"] == "learned_freq" and cost["regime"] == "long"

@@ -74,7 +74,7 @@ Table~\ref{tab:reset} compares the final AdaRoPE models with the same models aft
 \paragraph{What AdaRoPE learns.}
 Frequencies and temperatures move in different ways. The typical frequency stays close to YaRN's, but individual heads move in both directions: on the slow bands, most end up between 20\% slower and 30\% faster. The temperature instead moves the same way in nearly every head. Attention becomes flatter than in YaRN, though it stays sharper than in the base model, and it barely changes with length. These changes are similar across seeds (correlations of about 0.8 for frequencies and 0.95 for temperatures), so heads appear to specialize consistently rather than drift at random. This may explain why per-head values work better than shared ones in our ablations (Appendix~\ref{sec:ablations}).
 
-% Source: Documentation/Poster.md, Part 2 (multikey_1 test #401; YaRN tuned, AdaRoPE seed 0). YaRN's multikey_1 misses: 225 of 351 have no number.
+% Source: RULER predictions on SCC (multikey_1 test #401; YaRN tuned, AdaRoPE seed 0). YaRN's multikey_1 misses: 225 of 351 have no number.
 \paragraph{Example prompt.}
 Figure~\ref{fig:example-prompt} shows a shortened multikey\_1 prompt. YaRN returns the number closest to the question instead of the one asked for, and AdaRoPE answers correctly. We chose this prompt because the error is easy to see, but it is not YaRN's most common one: in 225 of its 351 wrong answers on this task, YaRN gives no number at all.
 
@@ -100,4 +100,3 @@ What is the special magic number for dashing-refusal mentioned in the provided t
 \label{fig:example-prompt}
 \end{figure}
 
-% fig5_error_mix.png in Documentation/figures/depth_trimmed includes the invalid full fine-tuning run.

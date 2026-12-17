@@ -456,8 +456,8 @@ def compare_table(results: Sequence[tuple[str, dict[str, Any]]], length: str) ->
         cells = " | ".join("-" if a is None else f"{a:.0f}" for a in h["acc_by_depth"])
         lines.append(f"| {name} | {h['acc']:.1f} | {cells} |")
     lines += ["", f"Wrong answers @ {length} (% of wrong; copy stats over prompts with distractors)", "",
-              "| model | n wrong | distractor | repeats query key | other key | other ctx | halluc. | no value "
-              "| copy from last bin (chance) | adjacent needle |",
+              ("| model | n wrong | distractor | repeats query key | other key | other ctx | halluc. | no value "
+               "| copy from last bin (chance) | adjacent needle |"),
               "|---|---|---|---|---|---|---|---|---|---|"]
     for name, res in results:
         h = res["headline"].get(length)

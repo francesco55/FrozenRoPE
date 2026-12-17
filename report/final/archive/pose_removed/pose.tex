@@ -1,9 +1,0 @@
-% !TEX root = ../../main.tex
-% RQ2 (cut from further work). To drop it or move it to the appendix, move its \input line.
-
-\subsection{Training on short text with PoSE}
-\label{sec:pose}
-
-\paragraph{PoSE.} For RQ2, PoSE \citep{zhu2024pose} trains on 4k-token sequences split at a random point, with a random offset added to the second piece's position ids, so relative distances span up to $L'$. Unlike the original, which fine-tunes all weights and takes the second piece's text from later in the document, we train only $\phi$ and keep the text contiguous.
-
-\outdated{PoSE was cut: it changes training cost, not the number of trained parameters. Drop this subsection, or move it and its results to the appendix as a negative result.}

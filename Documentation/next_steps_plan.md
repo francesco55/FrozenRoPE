@@ -14,7 +14,7 @@ backbone, and finding retrieval heads (all in the AdaRoPE paper). DaRoPE as a me
 |---|---|---|---|
 | 1 | **A fair accuracy-vs-trainable-parameters comparison for context extension:** 0 → 17K → ~525K → 1M → 6M → 1.5B parameters, same data, same model, same selection rule. Prior work compares methods under different data and training budgets. | Runs done: every arm has 3 seeds (step 4). LoRA's lead over LoRA Q/K and full FT is within its seed spread. | Full fine-tuning becomes a valid top end, and the gaps hold up across 3 seeds. |
 | 2 | **DaRoPE added to an existing pretrained model.** It has only been trained from scratch so far, and this gives a point between AdaRoPE and LoRA Q/K. | 4L and PI prior: no extension. On tuned YaRN (`darope_temp_yarn`): works, test RULER@16k 42.0 ± 0.8 (3 seeds), between YaRN (23.9) and AdaRoPE (57.0). No gain on multikey_2, so the hypothesis is not supported (step 1). | Any clear result counts, including a negative one. The proposal's hypothesis: it helps with distractors (multikey_2), where AdaRoPE fails. |
-| 3 | **Where extension with positional parameters alone stops working, and why:** a head-level explanation of what still needs W_Q/W_K to change. | Planned (step 2; hypothesis is still a TODO) | The heads AdaRoPE changes overlap with the retrieval heads, and only LoRA Q/K sharpens their attention on the needle. |
+| 3 | **Where extension with positional parameters alone stops working.** | Done (step 2). Two limits: retrieval among many similar keys (multikey_2), and passkey, which fails because of the frequencies of layers 8-13 and is repaired by resetting them. | Open: why those frequencies weaken attention to the key, and whether a better positional setting exists for multikey_2. |
 | 4 | **Failure analysis:** which wrong needle each method copies (YaRN copies from the end, AdaRoPE from the start), accuracy by needle position, and AdaRoPE's passkey collapse. | Done. Passkey collapse confirmed on 3 seeds. **The controls contradict "temperature drift causes it":** it needs frequencies and temperature trained together (step 1). The rest is single seed. | Recheck with the new seeds (step 4). |
 
 Supporting evidence, not contributions on their own: AdaRoPE is better than base at 4k (74.9 vs 72.8, 3 seeds) while
@@ -29,7 +29,7 @@ whatever it shows.
 
 ## Steps
 
-Run status below as of 2026-12-16 08:00: all jobs finished, nothing queued.
+All runs finished (2026-12-16). This file is now a record; the results used in the report are in `results/paper/`.
 
 **Where runs go (2026-12-14):** queued from `/projectnb/cs599b1/projects/FrozenRoPE/fdzeolla/FrozenRoPE`
 (inside the shared folder, team ACLs, separate from the `xp_*` / `xpt3_*` runs in the shared checkout), one
@@ -124,15 +124,18 @@ Proposal RQ3: never applied to a pretrained model before.
 - [x] Check against the proposal's hypothesis: does it help where AdaRoPE loses (multikey_2 @16k)? **No.** Test, 3 seeds: DaRoPE
   1.7 ± 0.5, AdaRoPE 0.5 ± 0.1, LoRA Q/K 13.4 ± 5.0. 4L and PI prior cannot answer it (they fail the easy needles too).
 
-## 2. Head analysis
+## 2. Head analysis (done 2026-12-16)
 
-- [ ] **TODO: write the hypothesis.** Candidate (proposal RQ4): changing positions alone cannot teach a head
-  to pick one key out of 16k, so retrieval needs W_Q/W_K to change.
-- [ ] Find the retrieval heads in the base model (method of Wu et al. 2024, as in AdaRoPE).
-- [ ] Do the heads AdaRoPE changed most (per-head Δa, temperature) overlap with the retrieval heads?
-- [ ] Attention on the gold needle vs distractors in those heads: base / YaRN / AdaRoPE / LoRA Q/K / DaRoPE.
-- Scope: test one hypothesis, not a survey of what heads do. AdaRoPE already identifies retrieval heads; ours
-  compares across methods trained on the same data.
+Code and full write-up (`Documentation/head_attention_analysis.md`): branch `feature/head-attention-analysis`. Data on SCC:
+`projects/FrozenRoPE/nnandini/{head_attention,reset_val}`. Used in report section 5.2 and Appendix A.
+
+- [x] **Passkey.** Putting the frequencies of layers 8-13 back to tuned YaRN, without retraining, raises AdaRoPE's test passkey@16k from 2%
+  to 92% (3 seeds) and costs 0.8 points of RULER@16k (`d1216_reset_s{0,1,2}`, `results/paper/reset_layers_8_13/`). Resetting the
+  temperatures leaves it at 0-1%. No smaller block of layers or bands is enough on every seed.
+- [x] **Frequencies alone do not collapse:** passkey@16k 80 / 83 / 96% (`d1215_freq_only`, `d1216_freq_only_s{1,2}`).
+- [x] **multikey_2.** Heads in layers 11-13 favor the right needle over any single wrong one, but the wrong needles together take 84-98% of
+  their attention, in YaRN, AdaRoPE and AdaRoPE with LoRA.
+- [ ] Open: why the learned frequencies weaken attention to the key.
 
 ## 3. Full fine-tuning fix
 
@@ -145,7 +148,7 @@ changed. It is not a valid top of the comparison yet.
 - [ ] **Dropped for the report (2026-12-16; it only concerns the poster and older docs).** Compare old (bf16, invalid) vs new (fp32-master) full FT directly: `xp_fft_yarn` vs
   `d1214_fft_yarn`, same protocol: test RULER (avg + per task/length), passkey, PPL; selected lr; training/val
   curves; share of weights that moved vs base. Says how much the bug cost and whether the old FFT conclusions
-  (training_dynamics.md, depth_analysis.md, poster) hold. Needs the old `results/` JSONs and logs (kept, step 4
+  hold (since removed from training_dynamics.md and depth_analysis.md; the poster still has them). Needs the old `results/` JSONs and logs (kept, step 4
   below) and, for the weight-movement part, one old selected `full.safetensors` (keep it until this is done).
 - [x] **lr grid 3e-6 / 1e-5 / 3e-5 / 1e-4** (was 1e-5 / 3e-5; queued 2026-12-14). Two arguments pull opposite
   ways. Upward: the bf16 bug froze large weights but gave small ones full updates, and 3e-5 won at the top edge
@@ -223,7 +226,7 @@ A check of our "frozen weights = no forgetting" claim, not a result in itself.
   | Tuned YaRN | 39.2 | 69.1 | 71.6 | 75.7 |
   | AdaRoPE (s1, s2) | 39.9 | 68.8 | 72.7 (72.6 / 72.8) | 75.9 |
   | DaRoPE on tuned YaRN (s0, s1) | 39.5 | 69.1 | 71.9 (72.0 / 71.8) | 75.7 |
-  | LoRA Q/K (s1, s2) | 39.5 | 68.9 | 70.0 (70.0 / 70.0) | 75.4 |
+  | LoRA Q/K (s1, s2) | 39.5 | 68.8 | 70.0 (70.0 / 70.0) | 75.4 |
   | LoRA (s1, s2) | 39.8 | 68.5 | 70.8 (69.7 / 71.8) | 75.3 |
   | Full FT (s0, s1) | 39.5 | 68.3 | 70.6 (70.5 / 70.7) | 75.5 |
 

@@ -8,11 +8,11 @@ Y axis (`--metric`, test results of the selected variant): `ruler@16384` (defaul
 `--tasks 'niah_single_*' --lengths 16384` (names or globs; either flag alone means all of the other).
 The plot has trainable parameters on x; `--gpu-hours` adds the GPU-hours panel.
 
-For each sweep (an arm of Documentation/1202ExperimentPlan.md, or a training-free baseline) it
+For each sweep (an arm of scripts/scc/queue_experiment_plan.sh, or a training-free baseline) it
 reads the selected variant (`selection.json`), its training cost (`train_summary.json`, `cost`
 block) and its test results (`results/sweeps/<name>/test_{ppl,passkey,ruler}_<variant>.json`).
 
-Axes (Documentation/handoff.md, decided 2026-12-02):
+Axes (decided 2026-12-02):
   - main figure: test retrieval vs trainable parameters (log scale; training-free = 0, drawn at
     the left edge);
   - scaling figure: test retrieval vs GPU-hours of the selected run's training. GPU-hours only
