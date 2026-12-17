@@ -95,7 +95,7 @@ early_stop/seed1/ruler.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_pos_only_s1
 early_stop/seed2/passkey.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_pos_only_s2_snap_s100/test_passkey_rq4_pos_only_temp_head_yarn__step100.json
 early_stop/seed2/ppl.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_pos_only_s2_snap_s100/test_ppl_rq4_pos_only_temp_head_yarn__step100.json
 early_stop/seed2/ruler.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_pos_only_s2_snap_s100/test_ruler_rq4_pos_only_temp_head_yarn__step100.json
-longlora/seed0/config.yaml,git branch feat/rq4-longlora: configs/rq4/longlora_yarn_tuned.yaml
+longlora/seed0/config.yaml,git branch feat/rq4-longlora: configs/rq4/longlora_yarn_tuned.yaml (lora.lr set to the selected 3e-4)
 longlora/seed0/ruler.json,git branch feat/rq4-longlora: results/sweeps/rq4_longlora_yarn/test_ruler_rq4_longlora_yarn_tuned__lr3e-4.json
 main/adarope/seed0/config.yaml,FrozenRoPE/outputs/sweeps/xpt3_pos_only/runs/rq4_pos_only_temp_head_yarn__lr3e-3/config.yaml
 main/adarope/seed0/passkey.json,FrozenRoPE/results/sweeps/xpt3_pos_only/test_passkey_rq4_pos_only_temp_head_yarn__lr3e-3.json
@@ -229,3 +229,5 @@ reset_layers_8_13/seed1/ruler.json,fdzeolla/FrozenRoPE/results/sweeps/d1216_rese
 reset_layers_8_13/seed2/passkey.json,fdzeolla/FrozenRoPE/results/sweeps/d1216_reset_s2/test_passkey_rq4_pos_only_temp_head_yarn__reset_a_L8_13.json
 reset_layers_8_13/seed2/ppl.json,fdzeolla/FrozenRoPE/results/sweeps/d1216_reset_s2/test_ppl_rq4_pos_only_temp_head_yarn__reset_a_L8_13.json
 reset_layers_8_13/seed2/ruler.json,fdzeolla/FrozenRoPE/results/sweeps/d1216_reset_s2/test_ruler_rq4_pos_only_temp_head_yarn__reset_a_L8_13.json
+longlora/seed0/passkey.json,git branch feat/rq4-longlora: results/sweeps/rq4_longlora_yarn/test_passkey_rq4_longlora_yarn_tuned__lr3e-4.json
+longlora/seed0/ppl.json,git branch feat/rq4-longlora: results/sweeps/rq4_longlora_yarn/test_ppl_rq4_longlora_yarn_tuned__lr3e-4.json

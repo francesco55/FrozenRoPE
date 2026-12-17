@@ -46,7 +46,7 @@ lora:
   alpha: 16
   dropout: 0.05
   target_modules: [q_proj, k_proj, v_proj, o_proj]
-  lr: 1.0e-4
+  lr: 3.0e-4
 longlora:
   train_embed_norm: true  # input embedding + every norm weight train with the adapters
   s2_attn_group: 4096     # seq_len / 4 (LongLoRA); also OLMo-2's native context
