@@ -8,7 +8,7 @@
 \input{tables/freq_temp_controls}
 
 \paragraph{Frequencies do most of the work.}
-Which half of AdaRoPE brings the gain? We train each half alone and keep the other at YaRN's values (Table~\ref{tab:freq-temp}). At 16k, the frequencies alone give about three quarters of AdaRoPE's gain over YaRN, and the temperature alone about one fifth. At 4k, the temperature helps more. Only the two together bring RULER at 4k back to the level of the base model. Each control uses a single seed, but the differences at 16k are much larger than the spread we see across seeds.
+Which half of AdaRoPE brings the gain? We train each half alone and keep the other at YaRN's values (Table~\ref{tab:freq-temp}). At 16k, the frequencies alone give about three quarters of AdaRoPE's gain over YaRN, and the temperature alone about one fifth. At 4k, the temperature helps more. Only the two together bring RULER at 4k back to the level of the base model. The RULER scores of both controls come from a single seed, but the differences at 16k are much larger than the spread we see across seeds.
 
 \paragraph{More positional parameters do not help by themselves.}
 DaRoPE, which lets content shift a token's position, trains 31 times as many parameters as AdaRoPE but scores 15 points lower at 16k (Table~\ref{tab:main}). It beats YaRN at 16k but stays well below the base model at 4k. It also works only when it starts from tuned YaRN; versions with other starting points fail at 16k (Appendix~\ref{sec:darope-results}). Adding content to positions therefore does not replace per-head frequencies on a frozen model.

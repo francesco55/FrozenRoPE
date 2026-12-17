@@ -1,0 +1,28 @@
+% !TEX root = ../main.tex
+% Source: test_{ppl,passkey,ruler}_*.json. As trained: xpt3_pos_only, d1214_pos_only_s{1,2}. Reset: d1216_reset_s{0,1,2} (scripts/scc/queue_reset_test.py).
+% Attention: nnandini/head_attention on SCC, 100 passkey prompts at 16k (seed 7), heads late_gap5 = L12H4, L12H11, L12H13, L11H2, L13H4.
+% Mean over all heads of layers 8-13 instead: YaRN .11, AdaRoPE .05/.06/.05, reset .10/.11/.09.
+
+\begin{table}[!htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}ll rr rrr r@{}}
+\toprule
+& & Key & Pass. & \multicolumn{3}{c}{RULER} & PPL \\
+\cmidrule(lr){5-7}
+Seed & Layers 8--13 & attn. & 16k & 4k & 8k & 16k & 16k \\
+\midrule
+\multicolumn{2}{@{}l}{YaRN, tuned} & .34 & 77 & 46.0 & 35.0 & 23.9 & 17.3 \\
+\midrule
+0 & learned & .06 & 6  & 75.1 & 66.0 & 57.4 & 12.4 \\
+  & reset   & .29 & 93 & 74.6 & 64.2 & 56.2 & 12.5 \\
+1 & learned & .10 & 1  & 75.7 & 67.0 & 57.1 & 12.4 \\
+  & reset   & .38 & 94 & 74.4 & 65.0 & 56.4 & 12.5 \\
+2 & learned & .04 & 1  & 73.8 & 65.9 & 56.4 & 12.4 \\
+  & reset   & .26 & 89 & 73.7 & 63.7 & 56.0 & 12.5 \\
+\bottomrule
+\end{tabular}
+\caption{AdaRoPE with the frequencies of layers 8--13 as learned or reset to YaRN's values. Passkey and RULER in \%, on the test prompts. Key attn.: share of attention on the key's digits at 16k, averaged over the five heads of layers 11--13 where AdaRoPE loses the most (100 separate prompts). Averaged over all heads of layers 8--13, the pattern is the same: .11 for YaRN, .05 for AdaRoPE, and .10 after the reset.}
+\label{tab:reset}
+\end{table}

@@ -43,7 +43,13 @@ Table~\ref{tab:early-stop} compares the final AdaRoPE checkpoints with the check
 % Mean tau at steps 100/200/300/400/500 (lr 3e-3): seed 0 .791/.830/.848/.856/.860, seed 1 .791/.830/.848/.856/.862,
 % seed 2 .793/.832/.849/.855/.861; start .694. Do NOT claim that passkey breaks once mean tau passes a threshold (about 0.78):
 % at step 100 the means match across seeds, but passkey is 80/27/77%.
-The cause remains open. Attention becomes flatter during training: the mean temperature $\tau$ rises from 0.69 to 0.79 after 100 steps and to 0.86 at the end. But this path is nearly identical on all three seeds, while passkey accuracy at step 100 ranges from 27\% to 80\%. The average temperature alone therefore cannot explain the collapse.
+The average temperature does not explain the collapse. Attention becomes flatter during training: the mean temperature $\tau$ rises from 0.69 to 0.79 after 100 steps and to 0.86 at the end. But this path is nearly identical on all three seeds, while passkey accuracy at step 100 ranges from 27\% to 80\%. The learned frequencies of a few layers do explain it, as shown next.
+
+% Layers chosen on passkey prompts with seed 7 (100 prompts; val uses seed 0, test seed 1).
+\paragraph{Resetting the frequencies of layers 8--13.}
+Table~\ref{tab:reset} compares the final AdaRoPE models with the same models after the frequencies of layers 8--13 are set back to YaRN's values, without retraining. The learned temperatures and the frequencies of all other layers stay as trained. On every seed, the reset restores passkey and most of the attention to the key. Averaged over seeds, it costs 0.8 points of RULER at 16k and at most 2 points at shorter lengths. We chose these layers on separate passkey prompts, not on the test prompts.
+
+\input{tables/reset}
 
 % Source: Documentation/Poster.md, Part 2 (multikey_1 test #401; YaRN tuned, AdaRoPE seed 0). YaRN's multikey_1 misses: 225 of 351 have no number.
 \paragraph{Example prompt.}
