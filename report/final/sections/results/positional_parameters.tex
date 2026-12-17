@@ -25,7 +25,7 @@ Without changing a single pretrained weight, AdaRoPE more than doubles the RULER
 
 % Short-context benchmarks: Table tab:short. Largest drops: AdaRoPE 0.9 (ARC-Easy), LoRA Q/K 3.6, LoRA 2.8, full FT 3.0.
 \paragraph{Accuracy at 4k.}
-The gain at 16k does not come at the expense of shorter inputs. While YaRN loses over a third of the base model's RULER accuracy at 4k, AdaRoPE keeps all of it, and so meets both of our criteria for success. On short-context benchmarks, all methods score about the same as the base model (Appendix, Table~\ref{tab:short}).
+The gain at 16k does not come at the expense of shorter inputs. While YaRN loses over a third of the base model's RULER accuracy at 4k, AdaRoPE keeps all of it. On short-context benchmarks, all methods score about the same as the base model (Appendix, Table~\ref{tab:short}).
 
 % Controls: one half of AdaRoPE frozen at tuned YaRN, AdaRoPE's learning rate, no sweep (d1215_temp_only, d1215_freq_only).
 % 16k share of the gain: frequencies (49.5 - 23.9) / 33.1 = 77%, temperature (30.2 - 23.9) / 33.1 = 19%.

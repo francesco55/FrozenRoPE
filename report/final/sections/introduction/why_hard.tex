@@ -1,5 +1,5 @@
 % !TEX root = ../../main.tex
 % The RoPE equation moved to background/rope_extension.tex. Half: bands 32-63 of 64 have a wavelength above 4,096.
 
-\paragraph{Why it is hard.}
+\paragraph{Challenges.}
 Longer inputs cause two problems. The first is \emph{unseen angles}. RoPE rotates parts of each query and key by an angle that grows with the token's position. In OLMo-2, half of these parts rotate so slowly that they never complete a turn within 4k tokens, so longer inputs push them to angles the model has never seen. The second is \emph{diluted attention}. With four times as many tokens competing for attention, the relevant ones receive a smaller share.

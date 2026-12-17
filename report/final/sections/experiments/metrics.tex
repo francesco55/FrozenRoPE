@@ -13,9 +13,7 @@ RULER \citep{hsieh2024ruler} hides one or more \emph{needles} in a long text, su
 \item \textbf{multikey} (1--3): needles with other keys act as distractors. In multikey\_1 there are three; in multikey\_2 and multikey\_3 they fill the whole context. The keys and values of multikey\_3 are long random IDs, which makes it the hardest task.
 \item \textbf{multivalue, multiquery}: return all values of one key, or the values of several keys.
 \end{itemize}
+We also report RULER at 4k, to check that extending the context does not hurt accuracy within the original one.
 
 \paragraph{Secondary metrics.}
-\emph{Passkey} \citep{mohtashami2023landmark} hides one five-digit number in repeated filler text (500 prompts per length). \emph{Perplexity} (PPL) is measured on 500 PG-19 test chunks per length. For short contexts, we use MMLU \citep{hendrycks2021mmlu} with five examples, and HellaSwag \citep{zellers2019hellaswag}, ARC-Easy \citep{clark2018arc} and PIQA \citep{bisk2020piqa} with none; we score the text of each answer option, normalized by length.
-
-\paragraph{What counts as success.}
-A method succeeds if it beats tuned YaRN on RULER at 16k and stays close to the base model at 4k.
+\emph{Passkey} \citep{mohtashami2023landmark} hides one five-digit number in repeated filler text (500 prompts per length). \emph{Perplexity} (PPL) is measured on 500 PG-19 test chunks per length. For short contexts, we use MMLU \citep{hendrycks2021mmlu} with five examples, and HellaSwag \citep{zellers2019hellaswag}, ARC-Easy \citep{clark2018arc} and PIQA \citep{bisk2020piqa} with none. We score the text of each answer option by its log-likelihood, normalized by its length in characters (\texttt{acc\_norm} in lm-evaluation-harness; \citealp{gao2024evalharness}). For MMLU, we use this cloze format instead of the usual answer letters, which are near chance for models of this size \citep{gu2025olmes}.
