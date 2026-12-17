@@ -52,44 +52,52 @@ def snapshot_plan(sweep_dir: Path) -> tuple[dict[str, Any], dict[str, Any]]:
     return plan, selection
 
 
-def main() -> None:
-    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("sweep_dirs", nargs="+", type=Path)
+def add_queue_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--no-ruler", action="store_true", help="test PPL and passkey only (one job per sweep)")
     p.add_argument("--gpu-memory", default=None, help="default: the pipeline's")
     p.add_argument("--dry-run", action="store_true")
-    args = p.parse_args()
+
+
+def queue_test_stages(plan: dict[str, Any], selection: dict[str, Any], args: argparse.Namespace) -> None:
+    """Write the test-only sweep and submit its stages (`args`: see `add_queue_args`)."""
     job_args = argparse.Namespace(train_hours=None, test_hours=4.0, ruler_hours=12.0, max_concurrent=None,
                                   gpu_memory=args.gpu_memory, gpu_type=None, ruler_tasks=None, ruler_lengths=None)
-    for sweep_dir in args.sweep_dirs:
-        plan, selection = snapshot_plan(sweep_dir)
-        if args.no_ruler:
-            plan["eval"]["ruler"] = False
-        elif not args.dry_run and not ruler_test_ready(plan["eval"]["ruler_tasks"], plan["eval"]["ruler_lengths"]):
-            raise SystemExit("RULER test data not found: run `source scripts/scc/env.sh` first (POSEXT_DATA_CACHE)")
-        out = Path(plan["sweep_dir"])
-        print(f"{plan['name']}: {selection['note']}")
-        cmds = {s: c for s, c in qsub_commands(plan, job_args, prepare_ruler=False).items() if s in STAGES}
-        for cmd in cmds.values():
-            if "{select}" in cmd:  # nothing to wait for: the selection is written below
-                i = cmd.index("{select}")
-                del cmd[i - 1:i + 1]
-        if args.dry_run:
-            for stage, cmd in cmds.items():
-                print(f"# {stage}\n{' '.join(cmd)}")
-            continue
-        if out.exists():
-            raise SystemExit(f"{out} already exists: not queued again")
-        (out / "logs").mkdir(parents=True)
-        _write_json(out / "selection.json", selection)
+    if args.no_ruler:
+        plan["eval"]["ruler"] = False
+    elif not args.dry_run and not ruler_test_ready(plan["eval"]["ruler_tasks"], plan["eval"]["ruler_lengths"]):
+        raise SystemExit("RULER test data not found: run `source scripts/scc/env.sh` first (POSEXT_DATA_CACHE)")
+    out = Path(plan["sweep_dir"])
+    print(f"{plan['name']}: {selection['note']}")
+    cmds = {s: c for s, c in qsub_commands(plan, job_args, prepare_ruler=False).items() if s in STAGES}
+    for cmd in cmds.values():
+        if "{select}" in cmd:  # nothing to wait for: the selection is written below
+            i = cmd.index("{select}")
+            del cmd[i - 1:i + 1]
+    if args.dry_run:
+        for stage, cmd in cmds.items():
+            print(f"# {stage}\n{' '.join(cmd)}")
+        return
+    if (out / "plan.json").exists():
+        raise SystemExit(f"{out} already exists: not queued again")
+    (out / "logs").mkdir(parents=True)
+    _write_json(out / "selection.json", selection)
+    _write_json(out / "plan.json", plan)
+    try:
+        for stage, cmd in cmds.items():
+            plan["jobs"][stage] = run_qsub([c.format(**plan["jobs"]) if c.startswith("{") else c for c in cmd])
+            print(f"submitted {stage:12s} job {plan['jobs'][stage]}")
+    finally:
+        plan["submitted"] = time.strftime("%Y-%m-%d %H:%M:%S")
         _write_json(out / "plan.json", plan)
-        try:
-            for stage, cmd in cmds.items():
-                plan["jobs"][stage] = run_qsub([c.format(**plan["jobs"]) if c.startswith("{") else c for c in cmd])
-                print(f"submitted {stage:12s} job {plan['jobs'][stage]}")
-        finally:
-            plan["submitted"] = time.strftime("%Y-%m-%d %H:%M:%S")
-            _write_json(out / "plan.json", plan)
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("sweep_dirs", nargs="+", type=Path)
+    add_queue_args(p)
+    args = p.parse_args()
+    for sweep_dir in args.sweep_dirs:
+        queue_test_stages(*snapshot_plan(sweep_dir), args)
 
 
 if __name__ == "__main__":
