@@ -26,10 +26,7 @@ from typing import Any
 import torch
 from transformers import AutoTokenizer
 
-from posext.eval.common import greedy_generate
-from posext.models import load_model, load_trained
-from posext.models.build import DEFAULT_MODEL
-from posext.models.positional import PosConfig
+from posext.eval.common import add_model_args, greedy_generate, load_eval_model
 
 logger = logging.getLogger("posext.eval.passkey")
 
@@ -216,21 +213,13 @@ def evaluate_passkey(
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """CLI."""
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--run", type=Path, default=None)
-    p.add_argument("--pos-mode", default="none", choices=["none", "pi", "yarn"])
-    p.add_argument("--model", default=DEFAULT_MODEL)
+    add_model_args(p)  # --run / --pos-mode / --model / --device / --attn / YaRN-PI settings
     p.add_argument("--lengths", default="4096,8192,16384")
     p.add_argument("--depths", default="0,0.25,0.5,0.75,1")
     p.add_argument("--n-per-cell", type=int, default=5)
     p.add_argument("--seed", type=int, default=0, help="Use a different seed for validation vs test")
     p.add_argument("--prompt", default=DEFAULT_PROMPT, choices=PROMPT_VERSIONS,
                    help="v2 = standard Landmark-Attention prompt (default); v1 = original (before 2026-11-12)")
-    p.add_argument("--device", default=None)
-    p.add_argument("--attn", default="sdpa")
-    p.add_argument("--factor", type=float, default=4.0)
-    p.add_argument("--beta-fast", type=float, default=32.0)
-    p.add_argument("--beta-slow", type=float, default=1.0)
-    p.add_argument("--attention-factor", type=float, default=None)
     p.add_argument("--out", type=Path, default=None)
     return p.parse_args(argv)
 
@@ -239,25 +228,8 @@ def main(argv: list[str] | None = None) -> None:
     """Entry point."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     args = parse_args(argv)
-    device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
     tokenizer = AutoTokenizer.from_pretrained(args.model)
-    if args.run:
-        model = load_trained(args.run, device=device, attn_implementation=args.attn)
-    else:
-        pos: dict[str, Any] = {"mode": args.pos_mode}
-        if args.pos_mode == "pi":
-            pos["pi_factor"] = args.factor
-        if args.pos_mode == "yarn":
-            pos["yarn"] = {
-                "factor": args.factor,
-                "beta_fast": args.beta_fast,
-                "beta_slow": args.beta_slow,
-                "attention_factor": args.attention_factor,
-            }
-        PosConfig.from_dict(pos)
-        model = load_model(
-            args.model, pos=pos, device=device, attn_implementation=args.attn, dtype=torch.bfloat16
-        )
+    model = load_eval_model(args)
     lengths = tuple(int(x) for x in args.lengths.split(",") if x)
     depths = tuple(float(x) for x in args.depths.split(",") if x)
     results = evaluate_passkey(

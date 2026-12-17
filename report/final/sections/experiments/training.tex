@@ -1,0 +1,15 @@
+% !TEX root = ../../main.tex
+% Learning rates and their validation scores: Documentation/next_steps_plan.md ("Learning rates swept").
+% Times on an L40S, train_summary.json cost blocks (min): AdaRoPE 18, DaRoPE 19, LoRA Q/K 17, LoRA 21, full FT 21.
+
+\subsection{Training and model selection}
+\label{sec:train-details}
+
+\paragraph{Training.}
+Every method minimizes next-token cross-entropy for 500 steps with batch size 1, using AdamW \citep{loshchilov2019adamw} without weight decay and with gradients clipped at 1.0. On one L40S GPU, a training run takes 17 to 21 minutes for every method, including full fine-tuning.
+
+\paragraph{Selection.}
+We select each method's learning rate by RULER accuracy at 16k on separate validation prompts (100 per task). We do not select by perplexity, because it does not predict retrieval: in preliminary runs, learned per-layer frequencies beat tuned YaRN on perplexity at 16k but scored near zero on RULER (Appendix, Table~\ref{tab:ablation}). The grids and selected values are in Appendix~\ref{sec:implementation}.
+
+\paragraph{Seeds.}
+We train every method in Table~\ref{tab:main} with three seeds at the selected learning rate. The seed changes which books are used and their order. The ablations use one seed.

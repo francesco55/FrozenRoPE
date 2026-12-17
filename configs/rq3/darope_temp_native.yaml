@@ -1,0 +1,48 @@
+# RQ3 alternative: darope_temp with coordinate length = native L (slow bands clamp past 4k;
+# w gets ~no gradient there). Run at darope_temp_4L's selected lr only.
+name: rq3_darope_temp_native
+seed: 0
+model: allenai/OLMo-2-0425-1B
+dtype: bfloat16
+attn_implementation: sdpa
+pos:
+  mode: darope_temp
+  init_from_yarn: true  # temperature only: tau = 1/f^2, gamma = 0
+  yarn:
+    attention_factor: 1.2  # tuned YaRN (configs/rq1/yarn_tuned.yaml): f^2 = 1.44
+  temp:
+    form: adascale
+    length_source: tokens
+data:
+  regime: long
+  split: train
+  seq_len: 16384
+  target_len: 16384
+  max_sequences: 500
+  max_chunks_per_book: 1
+  num_workers: 0
+train:
+  steps: 500
+  batch_size: 1
+  lr: 1.0e-3  # overridden by DAROPE_TEMP_LR (darope_temp_4L's selected lr)
+  weight_decay: 0.0
+  grad_clip: 1.0
+  clip_freq: 1.0
+  clip_temp: 1.0
+  logit_chunk_size: 2048
+  log_every: 10
+  save_every: 100
+lora:
+  enabled: false
+val:
+  every: 100
+  ppl_lengths: [4096, 16384]
+  ppl_max_sequences: 8
+  passkey_lengths: [16384]
+  passkey_depths: [0.0, 0.25, 0.5, 0.75, 1.0]
+  passkey_n_per_cell: 6
+output_dir: outputs/rq3_darope_temp_native
+wandb:
+  enabled: false
+  project: frozenrope
+  run_name: rq3_darope_temp_native

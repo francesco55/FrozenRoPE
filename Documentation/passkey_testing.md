@@ -1,5 +1,7 @@
 # Passkey testing with the same data setup
 
+> **Note 2026-12-14:** run from your checkout in `projects/FrozenRoPE/$USER/FrozenRoPE` (not `students/$USER`); the n50 results are in `results/midway/passkey_n50/`; `val_ppl.qsub` was archived to `configs/archive/rq1_followup/`.
+
 How a teammate can test specific models on exactly the same passkey prompts as our results.
 No new code is needed; it's the existing `posext.eval.passkey` command.
 
@@ -51,4 +53,4 @@ uv run python -m posext.eval.passkey --run outputs/models/head_inityarn --seed 1
 Three cautions:
 - **Use a unique name per model in `--out`.** Run folder names repeat across sweeps (e.g. `rq1_learned_freq_temp_head__lr1e-2` exists in both the from-0 and from-YaRN sweeps), and the second result would overwrite the first.
 - **Avoid `eval.qsub` for this.** It runs passkey at the default 5 per cell (not 10 or 50) and reruns test PPL.
-- **`configs/rq1/followup/val_ppl.qsub` with `EVAL=passkey SPLIT=test`** uses the right settings at 10 per cell, but it's pinned to A100s (slow to start) and expects models under `outputs/`.
+- **`configs/archive/rq1_followup/val_ppl.qsub` with `EVAL=passkey SPLIT=test`** uses the right settings at 10 per cell, but it's pinned to A100s (slow to start) and expects models under `outputs/`.

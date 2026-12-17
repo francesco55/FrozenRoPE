@@ -5,20 +5,24 @@
 # One stage of a sweep pipeline. Do not submit by hand: `scripts/scc/pipeline.sh` (posext.pipeline
 # submit) passes the job name, log path, resources (GPU or CPU), wall time, array range,
 # -hold_jid dependencies and these variables on the qsub command line:
-#   SWEEP_DIR=outputs/sweeps/<name>   STAGE=variant|select|test|ruler|ruler_merge|retest (+ PASSKEY_N)   POSEXT_ROOT=<repo>
+#   SWEEP_DIR=outputs/sweeps/<name>   STAGE=variant|select|test|ruler|ruler_merge|retest (+ PASSKEY_N)|shortctx (+ SHORTCTX_TASKS)   POSEXT_ROOT=<repo>
 # Every stage skips work whose outputs already exist, so re-running the pipeline is safe.
 
 set -euo pipefail
 
 : "${SWEEP_DIR:?set by posext.pipeline submit}"
 : "${STAGE:?set by posext.pipeline submit}"
+# Default: the checkout this job was submitted from (SGE sets SGE_O_WORKDIR), else your student folder.
+if [[ -z "${POSEXT_ROOT:-}" && -f "${SGE_O_WORKDIR:-}/scripts/scc/env.sh" ]]; then
+  POSEXT_ROOT="$SGE_O_WORKDIR"
+fi
 POSEXT_ROOT="${POSEXT_ROOT:-/projectnb/cs599b1/students/${USER:-$(id -un)}/FrozenRoPE}"
 cd "$POSEXT_ROOT"
 # shellcheck disable=SC1091
 source "${POSEXT_ROOT}/scripts/scc/env.sh"
 
 echo "Host=$(hostname)  JOB_ID=${JOB_ID:-}  TASK=${SGE_TASK_ID:-}  STAGE=$STAGE  SWEEP_DIR=$SWEEP_DIR"
-case "$STAGE" in variant|test|ruler|retest) nvidia-smi || true ;; esac
+case "$STAGE" in variant|test|ruler|retest|shortctx) nvidia-smi || true ;; esac
 
 if command -v uv >/dev/null 2>&1; then
   PY=(uv run python)
@@ -45,6 +49,10 @@ case "$STAGE" in
   retest)
     "${PY[@]}" -m posext.pipeline retest_stage "$SWEEP_DIR" --n "${PASSKEY_N:?set by posext.pipeline retest}" \
       --prompt "${PASSKEY_PROMPT:-v1}" ;;
+  shortctx)
+    # Datasets were fetched on the login node by `pipeline.sh shortctx` (jobs may lack internet).
+    export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}" HF_DATASETS_OFFLINE="${HF_DATASETS_OFFLINE:-1}"
+    "${PY[@]}" -m posext.pipeline shortctx_stage "$SWEEP_DIR" --tasks "${SHORTCTX_TASKS:?set by posext.pipeline shortctx}" ;;
   *)
     echo "Unknown STAGE=$STAGE" >&2
     exit 1 ;;

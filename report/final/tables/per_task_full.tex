@@ -1,0 +1,37 @@
+% !TEX root = ../main.tex
+% Source: test_ruler_*.json, same sweeps as tables/main_results.tex. Trained methods: mean of three seeds.
+
+\begin{table*}[!htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}ll cccccccc@{}}
+\toprule
+& & single\_1 & single\_2 & single\_3 & multikey\_1 & multikey\_2 & multikey\_3 & multivalue & multiquery \\
+\midrule
+4k & Base model & 100.0 & 100.0 & 87.8 & 81.4 & 54.4 & 9.0 & 74.3 & 75.5 \\
+4k & YaRN & 94.8 & 60.6 & 51.0 & 38.8 & 25.0 & 0.2 & 59.8 & 37.6 \\
+4k & AdaRoPE & 98.9 $\pm$ 0.9 & 99.6 $\pm$ 0.0 & 95.2 $\pm$ 2.3 & 80.9 $\pm$ 1.2 & 45.3 $\pm$ 2.9 & 7.3 $\pm$ 0.1 & 85.8 $\pm$ 0.7 & 85.9 $\pm$ 0.1 \\
+4k & DaRoPE & 99.7 $\pm$ 0.1 & 98.5 $\pm$ 0.2 & 84.1 $\pm$ 0.1 & 66.7 $\pm$ 1.5 & 27.3 $\pm$ 0.8 & 0.5 $\pm$ 0.1 & 62.3 $\pm$ 3.7 & 69.7 $\pm$ 2.6 \\
+4k & LoRA Q/K & 99.1 $\pm$ 1.3 & 99.9 $\pm$ 0.1 & 92.7 $\pm$ 1.6 & 76.2 $\pm$ 1.2 & 62.2 $\pm$ 4.9 & 11.8 $\pm$ 1.4 & 80.9 $\pm$ 0.7 & 82.0 $\pm$ 0.3 \\
+4k & LoRA & 100.0 $\pm$ 0.0 & 100.0 $\pm$ 0.0 & 98.5 $\pm$ 0.8 & 83.9 $\pm$ 1.7 & 71.3 $\pm$ 11.0 & 13.9 $\pm$ 3.0 & 79.6 $\pm$ 6.4 & 83.0 $\pm$ 1.5 \\
+4k & FFT & 100.0 $\pm$ 0.0 & 99.8 $\pm$ 0.2 & 97.6 $\pm$ 0.9 & 82.9 $\pm$ 1.2 & 64.3 $\pm$ 4.9 & 5.3 $\pm$ 1.6 & 72.8 $\pm$ 5.2 & 81.3 $\pm$ 1.0 \\
+\midrule
+8k & YaRN & 65.0 & 78.0 & 16.8 & 50.8 & 8.6 & 0.0 & 35.1 & 25.4 \\
+8k & AdaRoPE & 98.9 $\pm$ 0.4 & 99.6 $\pm$ 0.2 & 93.1 $\pm$ 2.5 & 71.0 $\pm$ 1.9 & 19.7 $\pm$ 1.1 & 3.1 $\pm$ 0.3 & 72.5 $\pm$ 0.6 & 72.5 $\pm$ 1.4 \\
+8k & DaRoPE & 94.4 $\pm$ 2.9 & 95.8 $\pm$ 0.8 & 67.9 $\pm$ 3.8 & 57.3 $\pm$ 2.1 & 11.0 $\pm$ 1.7 & 0.1 $\pm$ 0.1 & 56.1 $\pm$ 4.7 & 61.6 $\pm$ 2.6 \\
+8k & LoRA Q/K & 96.6 $\pm$ 0.5 & 99.0 $\pm$ 0.2 & 83.5 $\pm$ 0.3 & 75.4 $\pm$ 0.9 & 43.9 $\pm$ 6.4 & 2.6 $\pm$ 0.5 & 68.3 $\pm$ 1.3 & 71.0 $\pm$ 2.1 \\
+8k & LoRA & 99.6 $\pm$ 0.4 & 99.7 $\pm$ 0.1 & 90.2 $\pm$ 2.6 & 77.3 $\pm$ 1.9 & 47.1 $\pm$ 13.7 & 4.6 $\pm$ 1.6 & 69.6 $\pm$ 3.3 & 73.5 $\pm$ 4.9 \\
+8k & FFT & 99.6 $\pm$ 0.2 & 99.7 $\pm$ 0.2 & 83.6 $\pm$ 5.4 & 78.0 $\pm$ 0.8 & 36.1 $\pm$ 6.3 & 1.2 $\pm$ 0.5 & 64.0 $\pm$ 2.0 & 70.5 $\pm$ 3.5 \\
+\midrule
+16k & YaRN & 50.2 & 58.4 & 11.6 & 29.8 & 0.4 & 0.0 & 19.2 & 21.7 \\
+16k & AdaRoPE & 97.0 $\pm$ 4.5 & 98.9 $\pm$ 0.3 & 94.2 $\pm$ 1.9 & 63.5 $\pm$ 0.8 & 0.5 $\pm$ 0.1 & 0.1 $\pm$ 0.1 & 51.2 $\pm$ 2.1 & 50.5 $\pm$ 1.5 \\
+16k & DaRoPE & 90.9 $\pm$ 2.6 & 80.1 $\pm$ 2.4 & 39.5 $\pm$ 2.4 & 44.3 $\pm$ 1.3 & 1.7 $\pm$ 0.5 & 0.0 $\pm$ 0.0 & 38.9 $\pm$ 1.1 & 40.7 $\pm$ 0.9 \\
+16k & LoRA Q/K & 97.4 $\pm$ 1.0 & 99.1 $\pm$ 0.6 & 92.3 $\pm$ 1.2 & 72.6 $\pm$ 0.3 & 13.4 $\pm$ 5.0 & 1.0 $\pm$ 0.4 & 49.2 $\pm$ 0.2 & 57.3 $\pm$ 1.3 \\
+16k & LoRA & 98.9 $\pm$ 0.9 & 99.9 $\pm$ 0.1 & 97.0 $\pm$ 1.1 & 73.1 $\pm$ 1.2 & 22.7 $\pm$ 13.7 & 0.7 $\pm$ 0.7 & 50.5 $\pm$ 2.9 & 57.9 $\pm$ 3.8 \\
+16k & FFT & 99.2 $\pm$ 0.8 & 99.7 $\pm$ 0.1 & 91.4 $\pm$ 2.1 & 72.8 $\pm$ 0.7 & 9.5 $\pm$ 6.1 & 0.1 $\pm$ 0.2 & 49.3 $\pm$ 1.9 & 57.0 $\pm$ 3.0 \\
+\bottomrule
+\end{tabular}
+\caption{RULER accuracy (\%) by task and length, 500 prompts per cell. Trained methods: mean and standard deviation over three seeds. The base model scores 0 on every task at 8k and 16k.}
+\label{tab:per-task-full}
+\end{table*}

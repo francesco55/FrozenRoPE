@@ -1,0 +1,41 @@
+% !TEX root = ../../main.tex
+% MERGED (2026-12-16) into the five files of this folder, with updates. Edit those, not this file: it is NOT \input.
+% DRAFT (2026-12-15): full rewrite of the introduction.
+% Order follows the midway guidelines: example, definition, why it matters, why hard, obvious solutions.
+% Each block names the file it would replace. To preview it all, \input this file in
+% sections/introduction.tex instead of the five current \input lines.
+%
+% CHECK BEFORE USING
+% - "about 85%": (57.0 - 23.9) / (62.6 - 23.9), RULER@16k, three seeds. Done.
+% - "1.48 billion" in contribution 1 is fine: the corrected full fine-tuning has three seeds (59.9 +- 1.2).
+% - DaRoPE: add the outcome: works only from tuned YaRN (RULER@16k 42.0 +- 0.8), below AdaRoPE; no gain on multikey_2.
+% - Table 1 (tab:main) is complete (2026-12-16).
+% - Title and abstract still use the old "how much is positional?" framing.
+
+% ---- replaces motivation.tex ----
+Language models fail abruptly on inputs longer than those they were pretrained on. OLMo-2-1B \citep{olmo2024olmo2}, for example, was pretrained on sequences of 4,096 tokens. Asked to find a ``magic number'' hidden in a document of that length, it answers correctly about 73\% of the time; when the document is two or four times longer, it never does (RULER; \citealp{hsieh2024ruler}; Table~\ref{tab:main}). Yet books, codebases and long conversations routinely exceed this limit, and training a model at length is costly and can be impractical.
+
+% ---- replaces task.tex (move it right after the motivation) ----
+\paragraph{Task.}
+\emph{Context extension} adapts a model with pretraining length $L$ to a longer length $L'$, without losing performance up to $L$. We study $L = 4$k and $L' = 16$k. Starting from pretrained weights $W$, we train a set of parameters $\phi$, which may be new or part of $W$, to predict the next token on long text:
+\begin{equation}
+\min_{\phi}\; \mathbb{E}_{x\sim\mathcal{D}_{L'}}\big[-\log p_{W,\phi}(x)\big].
+\end{equation}
+Full fine-tuning sets $\phi = W$, which is 1.48 billion parameters for OLMo-2-1B. A smaller $\phi$ is cheaper to store and share, and if it is kept separate from $W$, the original model stays intact. We therefore ask: \textbf{what is the smallest set of parameters we can train to extend a model's context?}
+
+% ---- replaces why_hard.tex (its RoPE equation moves to Background) ----
+\paragraph{Why it is hard.}
+Longer inputs cause two problems. The first is \emph{unseen angles}. OLMo-2 encodes position with RoPE \citep{su2021roformer}, which rotates parts of each query and key by an angle that grows with the token's position. Some parts rotate so slowly that they never complete a turn within 4k tokens, so longer inputs push them to angles the model has never seen. The second is \emph{diluted attention}. With four times as many tokens competing for attention, the relevant ones receive a smaller share.
+
+% ---- replaces obvious_solutions.tex ----
+\paragraph{How obvious solutions fail.}
+The simplest fix trains nothing. Position Interpolation \citep{chen2023pi} squeezes long inputs into the position range seen in pretraining, but this blurs the order of nearby tokens and hurts the model even at 4k. YaRN \citep{peng2024yarn} slows only the slow rotations and sharpens attention, but it applies one hand-designed rule to every attention head. Even after tuning, it loses over a third of the original model's retrieval accuracy at 4k and recovers only part of it at 16k (Table~\ref{tab:main}). The other fix is to train the weights, fully or through low-rank updates (LoRA; \citealp{hu2022lora}). This works better, but even LoRA on every linear layer trains 6 million parameters, and it is unclear how many of them are needed.
+
+% ---- replaces research_questions.tex ----
+\paragraph{This work.}
+The two problems suggest two small sets of parameters: rotation speeds and an attention temperature for each head, as in AdaRoPE \citep{wang2026adarope}. We train only these 16,896 parameters, starting from tuned YaRN, and keep all original weights frozen. Our contributions are:
+\begin{enumerate}
+\item \textbf{A comparison at equal data.} We compare methods that train from 17 thousand to 1.48 billion parameters on the same long text. AdaRoPE achieves about 85\% of LoRA's retrieval gain over YaRN at 16k with 0.3\% of its trainable parameters, and it removes YaRN's loss at 4k.
+\item \textbf{A test of content-dependent positions.} We adapt DaRoPE \citep{levy2026darope}, which computes positions from token content, to a frozen pretrained model. \todo{rethink / reword this contribution}
+\item \textbf{A failure analysis.} We measure how accuracy depends on where the answer sits in the input, and which wrong answers the models copy.
+\end{enumerate}

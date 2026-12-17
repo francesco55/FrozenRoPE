@@ -5,7 +5,7 @@
 #$ -l gpus=1
 #$ -l gpu_c=8.0
 # gpu_c=8.0 (Ampere+): bf16 and flash attention. Any >=40 GB card qualifies (A100, A40, A6000, L40S, H200...).
-# For final test-split numbers, pin one type for all methods (e.g. -l gpu_type=L40S) or record it.
+# GPU type is not pinned (GPU-hours are not a figure axis); add -l gpu_type=<type> only if needed.
 #$ -l gpu_memory=40G
 #$ -pe omp 8
 #$ -j y
@@ -19,10 +19,15 @@
 #   qsub -v POS_MODE=none,SPLIT=validation scripts/scc/ruler.qsub
 #   qsub -v POS_MODE=yarn,FACTOR=4,BETA_FAST=32,BETA_SLOW=1,ATTN_FACTOR=1.1,TAG=yarn_tuned,SPLIT=test scripts/scc/ruler.qsub
 # Optional: TASKS=niah_single_1,... LENGTHS=4096,8192 MAX_SAMPLES=20 (debug)
+#           MAX_BATCH_TOKENS=65536 (batched decoding), MAX_NEW_TOKENS=64 (protocol change), PRED_DIR=...
 # Output: results/ruler_<tag>_<split>.json, predictions in outputs/ruler/<tag>/<split>/
 
 set -euo pipefail
 
+# Default: the checkout this job was submitted from (SGE sets SGE_O_WORKDIR), else your student folder.
+if [[ -z "${POSEXT_ROOT:-}" && -f "${SGE_O_WORKDIR:-}/scripts/scc/env.sh" ]]; then
+  POSEXT_ROOT="$SGE_O_WORKDIR"
+fi
 POSEXT_ROOT="${POSEXT_ROOT:-/projectnb/cs599b1/students/${USER:-$(id -un)}/FrozenRoPE}"
 cd "$POSEXT_ROOT"
 # shellcheck disable=SC1091
@@ -51,5 +56,8 @@ fi
 [[ -n "${TASKS:-}" ]] && ARGS+=(--tasks "$TASKS")
 [[ -n "${LENGTHS:-}" ]] && ARGS+=(--lengths "$LENGTHS")
 [[ -n "${MAX_SAMPLES:-}" ]] && ARGS+=(--max-samples "$MAX_SAMPLES")
+[[ -n "${MAX_BATCH_TOKENS:-}" ]] && ARGS+=(--max-batch-tokens "$MAX_BATCH_TOKENS")
+[[ -n "${MAX_NEW_TOKENS:-}" ]] && ARGS+=(--max-new-tokens "$MAX_NEW_TOKENS")
+[[ -n "${PRED_DIR:-}" ]] && ARGS+=(--pred-dir "$PRED_DIR")
 
 "${PY[@]}" -m posext.eval.ruler run "${ARGS[@]}"

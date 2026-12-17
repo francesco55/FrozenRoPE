@@ -1,0 +1,5 @@
+% !TEX root = ../../main.tex
+% PI: RULER@4k 0.0, perplexity@4k 109 (Table tab:ablation). YaRN: RULER@4k 72.8 -> 46.0, @16k 23.9 (Table tab:main).
+
+\paragraph{How obvious solutions fail.}
+The simplest fix trains nothing. Position Interpolation \citep{chen2023pi}, which we test without fine-tuning, squeezes long inputs into the position range seen in pretraining, but this blurs the order of nearby tokens and hurts the model even at 4k (Appendix, Table~\ref{tab:ablation}). YaRN \citep{peng2024yarn} mainly slows the slow rotations and sharpens attention, but it applies one hand-designed rule to every attention head. Even after tuning, it loses over a third of the base model's retrieval accuracy at 4k and reaches only 24\% at 16k (Table~\ref{tab:main}). The other fix is to update the pretrained weights, fully or through low-rank updates (LoRA; \citealp{hu2022lora}). This works better, but even LoRA on every linear layer trains 6 million parameters, and it is unclear how many of them are needed.

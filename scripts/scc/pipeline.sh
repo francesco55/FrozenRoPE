@@ -8,6 +8,7 @@
 #       --sweep train.lr=1e-2,3e-2 --sweep pos.temp.form=adascale,constant --name temp_head_v1
 #   bash scripts/scc/pipeline.sh <config> --sweep ... --dry-run     # show plan + qsub commands
 #   bash scripts/scc/pipeline.sh retest outputs/sweeps/* --passkey-n-per-cell 50   # more test passkey
+#   bash scripts/scc/pipeline.sh shortctx outputs/sweeps/<a> outputs/sweeps/<b>    # MMLU etc. (retention)
 #
 # Next morning:
 #   uv run python -m posext.pipeline status outputs/sweeps/<name>
@@ -40,10 +41,14 @@ else
   exit 1
 fi
 
-# `retest ...` re-runs test passkey with more prompts; anything else submits a new pipeline.
+# `retest ...` re-runs test passkey with more prompts; `shortctx ...` queues MMLU (+ HellaSwag,
+# ARC-E, PIQA) for each sweep's selected model; anything else submits a new pipeline.
 if [[ "${1:-}" == retest ]]; then
   shift
   "${PY[@]}" -m posext.pipeline retest "$@"
+elif [[ "${1:-}" == shortctx ]]; then
+  shift
+  "${PY[@]}" -m posext.pipeline shortctx "$@"
 else
   "${PY[@]}" -m posext.pipeline submit "$@"
 fi

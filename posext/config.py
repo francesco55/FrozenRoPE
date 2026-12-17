@@ -11,6 +11,7 @@ import yaml
 
 from posext.models.build import DEFAULT_MODEL
 from posext.models.positional import PosConfig
+from posext.rq4 import LoraSettings
 
 
 def _from_dict(cls: type, d: dict[str, Any] | None) -> Any:
@@ -48,16 +49,20 @@ class DataConfig:
 
 @dataclass
 class TrainHyperParams:
-    """Optimizer / loop settings for positional-only training."""
+    """Optimizer / loop settings for positional-only training (and RQ4 LoRA / full FT)."""
 
     steps: int = 500
     batch_size: int = 1
     lr: float = 1e-3
+    lr_backbone: float | None = None  # RQ4 full FT: backbone LR (None -> train.lr)
     betas: tuple[float, float] = (0.9, 0.999)
     weight_decay: float = 0.0
     grad_clip: float = 1.0  # global clip; ignored for a group if a per-group clip is set
     clip_freq: float | None = None  # clip only frequency-scale params (a)
     clip_temp: float | None = None  # clip only temperature params
+    clip_lora: float | None = None  # clip only LoRA params (RQ4)
+    clip_backbone: float | None = None  # clip only backbone params (RQ4 full FT)
+    full_ft: bool = False  # RQ4: train every parameter (mutually exclusive with lora)
     logit_chunk_size: int = 2048  # vocab CE in chunks to fit 16k in memory
     log_every: int = 10
     save_every: int = 100
@@ -126,6 +131,7 @@ class ExperimentConfig:
     output_dir: str = "outputs/run"
     wandb: WandbConfig = field(default_factory=WandbConfig)
     val: ValConfig = field(default_factory=ValConfig)
+    lora: LoraSettings = field(default_factory=LoraSettings)
     seed: int | None = None  # if set, overrides train.seed
 
     def __post_init__(self) -> None:
@@ -141,8 +147,12 @@ class ExperimentConfig:
             self.wandb = _from_dict(WandbConfig, self.wandb)
         if isinstance(self.val, dict):
             self.val = _from_dict(ValConfig, self.val)
+        if isinstance(self.lora, dict):
+            self.lora = _from_dict(LoraSettings, self.lora)
         if self.seed is not None:
             self.train.seed = self.seed
+        if self.train.full_ft and self.lora.enabled:
+            raise ValueError("train.full_ft and lora.enabled are mutually exclusive")
         # Validate pos early so typos fail before downloading weights.
         PosConfig.from_dict(self.pos)
 
@@ -159,6 +169,7 @@ class ExperimentConfig:
             "train": asdict(self.train),
             "wandb": asdict(self.wandb),
             "val": asdict(self.val),
+            "lora": asdict(self.lora),
             "seed": self.train.seed,
         }
 

@@ -1,0 +1,8 @@
+% !TEX root = ../../main.tex
+
+\subsection{Data}
+\label{sec:data}
+
+We train on PG-19 \citep{rae2020pg19}, a corpus of long English books, split into non-overlapping chunks.
+Every trained method sees the same amount of data: 500 chunks of 16k tokens (about 8M tokens),
+each from a different book and seen once. Retrieval tasks are never used for training.

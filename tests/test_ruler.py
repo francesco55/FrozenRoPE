@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from posext.eval import common, ruler
-from tests.conftest import make_posext
+from tests.conftest import IDENTITY_CONFIGS, make_posext
 
 FAKE_SYNTHETIC_YAML = """
 niah_single_1:
@@ -377,3 +377,198 @@ def test_real_ruler_prepare(tmp_path: Path) -> None:
             assert n + specs[task]["tokens_to_generate"] <= 4096
             assert n > 3000, n  # haystack actually fills the context
             assert all(ref in row["input"] for ref in row["outputs"])
+
+
+# ------------------------------------------------------------------------- batched decoding
+
+
+def _trained_like(posext: dict, **kw):
+    """Tiny posext model with perturbed (non-identity) positional parameters."""
+    import torch
+
+    model = make_posext(posext, **kw)
+    with torch.no_grad():
+        for p in model.model.posext.parameters():
+            p.add_(0.3 * torch.randn_like(p))
+    return model
+
+
+@pytest.mark.parametrize("attn", ["eager", "sdpa"])
+@pytest.mark.parametrize("name", list(IDENTITY_CONFIGS))
+def test_batched_generation_matches_batch_size_one(name: str, attn: str) -> None:
+    """Left-padded batches give exactly the batch-1 tokens (fp32), also beyond the native length."""
+    import torch
+
+    model = _trained_like(IDENTITY_CONFIGS[name], attn_implementation=attn)
+    prompts = [torch.randint(1, 256, (n,)).tolist() for n in (90, 37, 64, 5, 81)]  # native L = 64
+    single = [common.greedy_generate(model, p, max_new_tokens=12, pad_token_id=0) for p in prompts]
+    assert common.greedy_generate_batch(model, prompts, max_new_tokens=12, pad_token_id=0) == single
+
+
+def test_batched_adascale_needs_position_length_source() -> None:
+    """Why `positions_as_length_source` exists: AdaScale's token index counts left-pad tokens.
+
+    Left-padded forward (positions from the mask, as generate() makes them) vs the unpadded
+    prompt: equal last-token logits only with the switch.
+    """
+    import torch
+
+    model = _trained_like(IDENTITY_CONFIGS["temp-adascale-tokens"])
+    with torch.no_grad():
+        model.model.posext.gamma.fill_(3.0)  # strong length dependence beyond L_ref = 64
+    prompt = torch.randint(1, 256, (1, 70))
+    n_pad = 50
+    ids = torch.cat([torch.zeros(1, n_pad, dtype=torch.long), prompt], dim=1)
+    mask = torch.cat([torch.zeros(1, n_pad, dtype=torch.long), torch.ones_like(prompt)], dim=1)
+    pos = (mask.cumsum(-1) - 1).clamp(min=0)
+
+    def last_logits() -> torch.Tensor:
+        with torch.no_grad():
+            return model(input_ids=ids, attention_mask=mask, position_ids=pos).logits[0, -1]
+
+    with torch.no_grad():
+        ref = model(input_ids=prompt).logits[0, -1]
+    assert not torch.allclose(last_logits(), ref, atol=1e-4)
+    with common.positions_as_length_source(model):
+        torch.testing.assert_close(last_logits(), ref, atol=1e-5, rtol=1e-5)
+    assert model.model.posext.pos.temp.length_source == "tokens"  # restored
+
+
+def test_batched_generation_stops_at_eos() -> None:
+    """Rows that finish early are cut after their EOS, like batch size 1."""
+    import torch
+
+    model = _trained_like(IDENTITY_CONFIGS["learned_freq-head"])
+    prompts = [torch.randint(1, 256, (n,)).tolist() for n in (30, 50, 20, 44)]
+    single = [common.greedy_generate(model, p, max_new_tokens=10, pad_token_id=0) for p in prompts]
+    model.generation_config.eos_token_id = single[1][2]  # row 1 now ends within 3 tokens
+    single = [common.greedy_generate(model, p, max_new_tokens=10, pad_token_id=0) for p in prompts]
+    assert len(single[1]) <= 3 and max(map(len, single)) == 10
+    assert common.greedy_generate_batch(model, prompts, max_new_tokens=10, pad_token_id=0) == single
+
+
+def test_batches_respect_token_budget() -> None:
+    """Longest first; batch size x longest (prompt + new) length never exceeds the budget."""
+    lens = [10, 50, 30, 30, 20, 49, 5]
+    batches = ruler._batches(list(range(len(lens))), lens, budget=100)
+    assert sorted(i for b in batches for i in b) == list(range(len(lens)))
+    assert batches[0] == [1, 5]  # 50 + 49, padded to 50 each
+    for b in batches:
+        assert len(b) * max(lens[i] for i in b) <= 100 or len(b) == 1
+    assert ruler._batches([0], [500], budget=100) == [[0]]  # too long alone: batch of one
+
+
+def test_run_ruler_batched_equals_batch_one(fake_ruler: Path, tmp_path: Path) -> None:
+    """Same predictions with and without batching; batch sizes recorded; out-of-memory splits."""
+    data_root = tmp_path / "data"
+    _prepare(fake_ruler, data_root, num_samples=6)
+    model = _trained_like(IDENTITY_CONFIGS["temp-adascale-tokens"])
+    kw = {"data_root": data_root, "tasks": ("niah_single_1",), "lengths": (4096,)}
+    ruler.run_ruler(model, CharTokenizer(), pred_dir=tmp_path / "b1", **kw)
+    ruler.run_ruler(model, CharTokenizer(), pred_dir=tmp_path / "bN", max_batch_tokens=200, **kw)
+    rows = ruler.read_jsonl(tmp_path / "bN" / "4096" / "niah_single_1.jsonl")
+    assert max(r["batch_size"] for r in rows) > 1
+    cmp = ruler.compare_predictions(tmp_path / "b1", tmp_path / "bN", tasks=("niah_single_1",), lengths=(4096,))
+    assert cmp["n"] == 6 and cmp["same_pred"] == 1.0 and cmp["max_abs_score_delta"] == 0.0
+
+
+def test_run_ruler_splits_batches_on_oom(fake_ruler: Path, tmp_path: Path, monkeypatch) -> None:
+    data_root = tmp_path / "data"
+    _prepare(fake_ruler, data_root, num_samples=5)
+    gen, _ = _fake_generate(answer_every=1)
+    sizes: list[int] = []
+
+    def batch_gen(model, prompts, *, max_new_tokens, pad_token_id):
+        sizes.append(len(prompts))
+        if len(prompts) > 2:
+            raise RuntimeError("CUDA out of memory. Tried to allocate ...")
+        return [gen(model, p, max_new_tokens=max_new_tokens, pad_token_id=pad_token_id) for p in prompts]
+
+    monkeypatch.setattr(common, "greedy_generate_batch", batch_gen)
+    ruler.run_ruler(_NoModel(), CharTokenizer(), data_root=data_root, pred_dir=tmp_path / "p",
+                    tasks=("niah_single_1",), lengths=(4096,), max_batch_tokens=10_000)
+    rows = ruler.read_jsonl(tmp_path / "p" / "4096" / "niah_single_1.jsonl")
+    assert sorted(r["index"] for r in rows) == list(range(5)) and all(r["score"] == 100.0 for r in rows)
+    assert sizes == [5, 2, 3, 1, 2]  # 5 fails -> 2 + 3; 3 fails -> 1 + 2
+
+
+def test_prediction_cache_checks_model_and_budget(fake_ruler: Path, tmp_path: Path, monkeypatch) -> None:
+    """Another model or token budget is not resumed into the same file; older files (no
+    fingerprint, RULER's budget) are accepted and upgraded."""
+    data_root, pred_dir = tmp_path / "data", tmp_path / "pred"
+    _prepare(fake_ruler, data_root, num_samples=3)
+    monkeypatch.setattr(common, "greedy_generate", _fake_generate(1)[0])
+    kw = {"data_root": data_root, "pred_dir": pred_dir, "tasks": ("niah_single_1",), "lengths": (4096,)}
+    ruler.run_ruler(_NoModel(), CharTokenizer(), model_info={"sha256": "a"}, **kw)
+    ruler.run_ruler(_NoModel(), CharTokenizer(), model_info={"sha256": "a"}, **kw)  # resume: fine
+    with pytest.raises(RuntimeError, match="different data, settings or model"):
+        ruler.run_ruler(_NoModel(), CharTokenizer(), model_info={"sha256": "b"}, **kw)
+    with pytest.raises(RuntimeError, match="different data, settings or model"):
+        ruler.run_ruler(_NoModel(), CharTokenizer(), model_info={"sha256": "a"}, max_new_tokens=4, **kw)
+
+    meta_path = pred_dir / "4096" / "niah_single_1.meta.json"
+    legacy = {k: v for k, v in json.loads(meta_path.read_text()).items() if k not in ("model", "max_new_tokens")}
+    meta_path.write_text(json.dumps(legacy))  # as written before this change
+    ruler.run_ruler(_NoModel(), CharTokenizer(), model_info={"sha256": "a"}, **kw)
+    upgraded = json.loads(meta_path.read_text())
+    assert upgraded["model"] == {"sha256": "a"} and upgraded["max_new_tokens"] == 8
+
+
+def test_max_new_tokens_override(fake_ruler: Path, tmp_path: Path, monkeypatch) -> None:
+    data_root, pred_dir = tmp_path / "data", tmp_path / "pred"
+    _prepare(fake_ruler, data_root, num_samples=2)
+    budgets: list[int] = []
+
+    def gen(model, ids, *, max_new_tokens, pad_token_id):
+        budgets.append(max_new_tokens)
+        return [ord("x")] * max_new_tokens
+
+    monkeypatch.setattr(common, "greedy_generate", gen)
+    ruler.run_ruler(_NoModel(), CharTokenizer(), data_root=data_root, pred_dir=pred_dir,
+                    tasks=("niah_single_1",), lengths=(4096,), max_new_tokens=5)
+    assert budgets == [5, 5]
+    assert json.loads((pred_dir / "4096" / "niah_single_1.meta.json").read_text())["max_new_tokens"] == 5
+
+
+def test_model_fingerprint(tmp_path: Path) -> None:
+    """Trained runs: hashes of the saved files (path-independent); training-free: the pos dict."""
+    from posext.models.build import save_positional
+
+    args = ruler.parse_args(["run", "--pos-mode", "yarn", "--factor", "4"])
+    fp = common.model_fingerprint(args)
+    assert fp["pos"]["mode"] == "yarn" and fp["pos"]["yarn"]["factor"] == 4.0
+    model = _trained_like(IDENTITY_CONFIGS["learned_freq-head"])
+    save_positional(model, tmp_path / "a")
+    save_positional(model, tmp_path / "b")
+    fa = common.model_fingerprint(ruler.parse_args(["run", "--run", str(tmp_path / "a")]))
+    assert fa == common.model_fingerprint(ruler.parse_args(["run", "--run", str(tmp_path / "b")]))
+    import torch
+
+    with torch.no_grad():
+        model.model.posext.a.add_(1.0)
+    save_positional(model, tmp_path / "b")
+    assert fa != common.model_fingerprint(ruler.parse_args(["run", "--run", str(tmp_path / "b")]))
+
+
+def test_model_fingerprint_hashes_rq4_weights(tmp_path: Path) -> None:
+    """LoRA / full fine-tuning runs: the extra weight files are hashed too (handoff item 3), so
+    a retrained LoRA or full-FT run never reuses RULER predictions of its previous weights.
+    Positional-only runs keep exactly the old fingerprint (no new keys)."""
+    from posext.models.build import CONFIG_FILE, WEIGHTS_FILE, save_positional
+
+    run = tmp_path / "run"
+    save_positional(_trained_like(IDENTITY_CONFIGS["learned_freq-head"]), run)
+    args = ruler.parse_args(["run", "--run", str(run)])
+    pos_only = common.model_fingerprint(args)
+    assert set(pos_only["sha256"]) == {WEIGHTS_FILE, CONFIG_FILE}
+
+    for name in ("lora.safetensors", "full.safetensors", "backbone.safetensors"):
+        (run / name).write_bytes(b"v1")
+        fp1 = common.model_fingerprint(args)
+        assert name in fp1["sha256"] and fp1 != pos_only
+        (run / name).write_bytes(b"v2")  # retrained under the same name
+        assert common.model_fingerprint(args) != fp1
+        (run / name).unlink()
+    (run / "snapshots" / "step_1").mkdir(parents=True)
+    (run / "snapshots" / "step_1" / "lora.safetensors").write_bytes(b"x")  # not the run's own weights
+    assert common.model_fingerprint(args) == pos_only

@@ -1,0 +1,28 @@
+% !TEX root = ../main.tex
+% Source: test_ruler_*.json, same sweeps as tables/main_results.tex. Trained methods: mean of three seeds.
+
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}l rrrrrr@{}}
+\toprule
+Task & YaRN & AdaR. & DaR. & Q/K & LoRA & FFT \\
+\midrule
+single\_1 & 50.2 & 97.0 & 90.9 & 97.4 & 98.9 & 99.2 \\
+single\_2 & 58.4 & 98.9 & 80.1 & 99.1 & 99.9 & 99.7 \\
+single\_3 & 11.6 & 94.2 & 39.5 & 92.3 & 97.0 & 91.4 \\
+\midrule
+multikey\_1 & 29.8 & 63.5 & 44.3 & 72.6 & 73.1 & 72.8 \\
+multikey\_2 & 0.4 & 0.5 & 1.7 & 13.4 & 22.7 & 9.5 \\
+multikey\_3 & 0.0 & 0.1 & 0.0 & 1.0 & 0.7 & 0.1 \\
+\midrule
+multivalue & 19.2 & 51.2 & 38.9 & 49.2 & 50.5 & 49.3 \\
+multiquery & 21.7 & 50.5 & 40.7 & 57.3 & 57.9 & 57.0 \\
+\midrule
+Mean & 23.9 & 57.0 & 42.0 & 60.3 & 62.6 & 59.9 \\
+\bottomrule
+\end{tabular}
+\caption{RULER accuracy (\%) at 16k by task. Trained methods: mean over three seeds. AdaR.: AdaRoPE, DaR.: DaRoPE, Q/K: LoRA Q/K, FFT: full fine-tuning. All lengths are in Table~\ref{tab:per-task-full}.}
+\label{tab:per-task}
+\end{table}

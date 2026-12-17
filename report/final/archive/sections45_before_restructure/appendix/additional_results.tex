@@ -1,0 +1,36 @@
+% !TEX root = ../../main.tex
+% Full results behind the main text, same protocol as Table tab:main.
+
+\section{Additional Results}
+\label{sec:additional-results}
+
+\paragraph{RULER by task and length.}
+Table~\ref{tab:per-task-full} breaks the RULER averages of Table~\ref{tab:main} down by task. Accuracy on multikey\_2 falls sharply with length: LoRA loses about two thirds of its accuracy from 4k to 16k, and AdaRoPE loses almost all of it.
+
+\input{tables/per_task_full}
+
+\paragraph{Passkey by depth.}
+Table~\ref{tab:passkey-depth} shows where the key is found at 16k. YaRN is weakest at depth 0.75, and almost all of its errors are near misses, such as a dropped digit. AdaRoPE fails at nearly every depth, including just before the question, by continuing the filler text. At 8k it succeeds at every depth.
+
+\input{tables/passkey_depth}
+
+\paragraph{Stopping AdaRoPE early.}
+Table~\ref{tab:early-stop} compares the final AdaRoPE checkpoints with the checkpoint that has the highest validation passkey accuracy, which is step 100, the first one saved, on every seed. The main results use the final checkpoints, as for every other method.
+
+\input{tables/early_stop}
+
+% Mean tau at steps 100/200/300/400/500 (lr 3e-3): seed 0 .791/.830/.848/.856/.860, seed 1 .791/.830/.848/.856/.862,
+% seed 2 .793/.832/.849/.855/.861; start .694. Do NOT claim that passkey breaks once mean tau passes a threshold (about 0.78):
+% at step 100 the means match across seeds, but passkey is 80/27/77%.
+The exact cause remains open. Attention becomes flatter during training: the mean temperature $\tau$ rises from 0.69 to 0.79 after 100 steps and to 0.86 at the end. But this path is nearly identical on all three seeds, while passkey accuracy at step 100 ranges from 27\% to 80\%. The average temperature alone therefore cannot explain the collapse. Training each half of AdaRoPE separately supports this (Table~\ref{tab:freq-temp}): with the frequencies fixed, the mean temperature drifts just as far (to 0.86), but passkey falls only from 77\% to 58\%; with the temperature fixed, it stays at 80\%. The collapse appears only when both are trained.
+
+% Passkey@16k by depth 0/.25/.5/.75/1: temperature only 96/70/70/37/17, frequencies only 18/100/89/94/100.
+% Validation passkey@16k at steps 100-500: temperature only 61/48/68/63/58, frequencies only 44/99/96/98/85.
+\todo{Controls are one seed each. They also fail in different places: temperature only just before the question (17\%), frequencies only at the very start (18\%).}
+
+% Examples: Documentation/Poster.md, Part 2. Example 2 (AdaRoPE copies the first needle, multikey_1 #137) is NOT typical of
+% multikey_1, where AdaRoPE rarely does this: take a multikey_2 prompt instead.
+\todo{Example prompts: one shortened multikey\_1 prompt with each model's answer (Poster.md, Part 2, example 1), and one multikey\_2 prompt where AdaRoPE copies the first needle.}
+
+% fig5_error_mix.png in Documentation/figures/depth_trimmed includes the invalid full fine-tuning run.
+\todo{Optional: kinds of wrong answer per model at 16k (regenerate the error-mix figure without the invalid full fine-tuning run) and training curves.}

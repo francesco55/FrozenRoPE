@@ -18,7 +18,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Short-context benchmarks (eval/shortctx.py) and RQ4 LoRA (stub).
+# Short-context benchmarks (eval/shortctx.py) and RQ4 LoRA (peft).
 eval = ["lm-eval>=0.4.9"]
 lora = ["peft>=0.18"]
 # NVIDIA RULER data generation (eval/ruler.py runs RULER's own scripts with this venv).

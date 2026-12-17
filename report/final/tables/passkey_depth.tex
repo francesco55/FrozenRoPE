@@ -1,0 +1,25 @@
+% !TEX root = ../main.tex
+% Source: test_passkey_*.json, same sweeps as tables/main_results.tex.
+
+\begin{table}[!htbp]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}ll rrrrr@{}}
+\toprule
+& & \multicolumn{5}{c}{Depth of key} \\
+\cmidrule(l){3-7}
+Model & Length & 0 & .25 & .5 & .75 & 1 \\
+\midrule
+YaRN & 16k & 95 & 77 & 76 & 45 & 94 \\
+AdaRoPE & 8k & 100 & 100 & 100 & 100 & 100 \\
+AdaRoPE & 16k & 0 & 0 & 0 & 12 & 0 \\
+DaRoPE & 16k & 97 & 92 & 96 & 74 & 100 \\
+LoRA Q/K & 16k & 99 & 100 & 100 & 95 & 100 \\
+LoRA & 16k & 100 & 100 & 100 & 100 & 100 \\
+FFT & 16k & 100 & 100 & 100 & 97 & 100 \\
+\bottomrule
+\end{tabular}
+\caption{Passkey accuracy (\%) by key depth (0: start of input, 1: just before the question), 100 prompts per cell and seed; mean over three seeds for trained methods. AdaRoPE's 12 at depth .75 comes mostly from one seed (30, 3 and 4).}
+\label{tab:passkey-depth}
+\end{table}

@@ -1,0 +1,15 @@
+% !TEX root = ../../main.tex
+% RQ1. Values: midway runs. Do not compare them with Table tab:main.
+
+\section{Ablations}
+\label{sec:ablations}
+
+These runs compare versions of the learned positional parameters: how many are shared, whether a temperature is learned, and where training starts. The frequency scales $a$ (Eq.~\ref{eq:freq}) are either \emph{shared} by the whole model, as in LeRoPE (64 parameters), learned \emph{per layer} (1{,}024), or learned \emph{per head}, as in AdaRoPE (16{,}384). All runs follow a preliminary protocol: 500 steps over 100 chunks, learning rates selected by validation perplexity, one seed, and a YaRN start with default rather than tuned settings. Table~\ref{tab:ablation} should therefore be read on its own, not against Table~\ref{tab:main}.
+
+\input{tables/ablation_results}
+
+\paragraph{Per-head parameters need a good start.}
+Starting from YaRN's frequencies and temperature, per-head parameters are clearly the best on RULER at 16k. Starting from $a = 0$, they are the worst of the models with a temperature. The per-head model has the most parameters to learn in 500 steps, and the per-layer and per-head runs from $a = 0$ were still improving when training stopped, so part of this gap is likely undertraining. The YaRN start sets both the frequencies and the temperature, so we cannot say which of the two helps more.
+
+% Dropped 2026-12-16 (midway leftovers about preliminary models): four figures, tables/temperature, tables/passkey_ablation.
+% They are in archive/appendix_before_trim/.

@@ -1,0 +1,22 @@
+% !TEX root = ../main.tex
+% Source: learned tau/gamma in outputs/sweeps/*/runs/<selected lr>/positional.safetensors.
+
+\begin{table}[!htbp]
+\centering
+\small
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+Granularity & Start & $\lambda_{\le 4\mathrm{k}}$ & Growth & Flat & RULER \\
+\midrule
+Shared & $a{=}0$ & 1.18 & 1.02 (0.33--2.06) & 1 & 36.8 \\
+Per layer & $a{=}0$ & 1.16 & 1.04 (0.24--2.51) & 1 & 33.3 \\
+Per head & $a{=}0$ & 1.15 & 1.11 (0.06--2.04) & 5 & 5.9 \\
+Shared & YaRN & 1.15 & 1.02 (0.70--1.64) & 0 & 36.2 \\
+Per layer & YaRN & 1.14 & 1.04 (0.70--1.46) & 0 & 35.6 \\
+Per head & YaRN & 1.14 & 1.03 (0.77--1.37) & 0 & 53.1 \\
+\bottomrule
+\end{tabular}
+\caption{Learned temperatures over all 256 heads (preliminary protocol). $\lambda_{\le 4\mathrm{k}} = (\ln 2)^{\gamma_h}/\tau_h$: median query scale up to 4k (the YaRN start begins at 1.30, from zero at 1). Growth: $\lambda_h(16\mathrm{k})/\lambda_h(4\mathrm{k}) = (\ln 5/\ln 2)^{\gamma_h}$, median (min--max); ${>}1$ is sharper at 16k. Flat: heads at least $2\times$ flatter at 16k. RULER: test average at 16k.}
+\label{tab:temp}
+\end{table}

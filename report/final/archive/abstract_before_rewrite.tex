@@ -1,0 +1,6 @@
+% !TEX root = ../main.tex
+% Under 250 words.
+
+\begin{abstract}
+Language models that use rotary position embeddings (RoPE) fail beyond their pretraining length. Extending them usually means fine-tuning all weights or applying a fixed rule such as YaRN. We ask how much of context extension is positional: can a \emph{frozen} model be extended by learning only how it encodes position? We extend OLMo-2-1B from 4k to 16k tokens by training per-band frequency scales, at model, layer or head granularity, together with a per-head attention temperature. This is at most ${\sim}$17k parameters, about 0.001\% of the model. Against grid-tuned YaRN, our best configuration (per head, started from YaRN) lowers 16k perplexity on PG-19 from 21.4 to 15.1 and more than doubles RULER needle-in-a-haystack accuracy at 16k ($24.0 \rightarrow 53.1$), while staying within one point of the original model's 4k perplexity.
+\end{abstract}

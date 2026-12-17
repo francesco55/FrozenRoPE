@@ -1,0 +1,23 @@
+% !TEX root = ../../main.tex
+% Controls: one half of AdaRoPE frozen at tuned YaRN, AdaRoPE's learning rate, no sweep (d1215_temp_only, d1215_freq_only).
+% DaRoPE: d1215_darope_temp_yarn and _s{1,2}. Failed versions and details: appendix/darope.tex.
+
+\subsection{Per-head frequencies matter most at 16k}
+\label{sec:results-which}
+
+\input{tables/freq_temp_controls}
+
+\paragraph{Frequencies do most of the work.}
+Which half of AdaRoPE brings the gain? We train each half alone and keep the other at YaRN's values (Table~\ref{tab:freq-temp}). At 16k, the frequencies alone give about three quarters of AdaRoPE's gain over YaRN, and the temperature alone about one fifth. At 4k, the temperature helps more. Only the two together bring RULER at 4k back to the level of the base model. The RULER scores of both controls come from a single seed, but the differences at 16k are much larger than the spread we see across seeds.
+
+\paragraph{More positional parameters do not help by themselves.}
+DaRoPE, which lets content shift a token's position, trains 31 times as many parameters as AdaRoPE but scores 15 points lower at 16k (Table~\ref{tab:main}). It beats YaRN at 16k but stays well below the base model at 4k. It also works only when it starts from tuned YaRN; versions with other starting points fail at 16k (Appendix~\ref{sec:darope-results}). Adding content to positions therefore does not replace per-head frequencies on a frozen model.
+
+In preliminary runs, separate values per head also worked better than values shared across a layer or the whole model, provided training started from YaRN (Appendix~\ref{sec:ablations}).
+
+% Final AdaRoPE parameters (positional.safetensors: xpt3_pos_only lr 3e-3, d1214_pos_only_s{1,2}), relative to the tuned-YaRN start.
+% Frequency ratio exp(a - a_YaRN): median 0.99-1.04 in every band group; bands 32-63, 10th-90th percentile about 0.80-1.30.
+% Logit scale up to 4k, (ln 2)^gamma / tau: starts at 1.44, median 1.15, above 1 in 98% of heads. Scale at 16k / at 4k: median 1.02,
+% 10th-90th percentile 0.95-1.08. Correlation between seeds: a - a_YaRN 0.79-0.80, tau 0.95-0.96.
+\paragraph{What AdaRoPE learns.}
+Frequencies and temperatures move in different ways. The typical frequency stays close to YaRN's, but individual heads move in both directions: on the slow bands, most end up between 20\% slower and 30\% faster. The temperature instead moves the same way in nearly every head. Attention becomes flatter than in YaRN, though it stays sharper than in the base model, and it barely changes with length. These changes are similar across seeds (correlations of about 0.8 for frequencies and 0.95 for temperatures), so heads appear to specialize consistently rather than drift at random. This may explain why per-head values work better than shared ones.

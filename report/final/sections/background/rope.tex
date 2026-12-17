@@ -1,0 +1,11 @@
+% !TEX root = ../../main.tex
+% Methods relies on this notation (bands, theta_j, slow bands).
+
+\subsection{RoPE and its slow bands}
+\label{sec:rope}
+
+RoPE \citep{su2021roformer} splits each head's $d$-dimensional query and key vectors into $d/2$ two-dimensional \emph{bands}. It rotates band $j$ of the token at position $m$ by the angle $m\theta_j$, where $\theta_j = b^{-2j/d}$ is the band's frequency and $b$ a constant (500{,}000 in OLMo-2). The attention logit between tokens $m$ and $n$ then depends only on their distance:
+\begin{equation}
+s_{mn} = \textstyle\sum_{j} \mathrm{Re}\big[\,q_{m,j}\,\overline{k_{n,j}}\,e^{\,i(m-n)\theta_j}\big].
+\end{equation}
+Fast bands turn many times within the pretraining length $L$ and encode local order. \emph{Slow bands}, whose wavelength $2\pi/\theta_j$ exceeds $L$, never complete a turn. Beyond $L$, they reach the unseen angles described in Section~\ref{sec:intro}.

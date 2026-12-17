@@ -1,0 +1,13 @@
+% !TEX root = ../main.tex
+% 85% / 0.3%: same derivation as abstract.tex. Similar keys: multikey_2, Table tab:per-task. Passkey: Table tab:main.
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+Most of the retrieval accuracy gained by extending OLMo-2-1B from 4k to 16k tokens does not require changing its pretrained weights. By training only 16.9K per-head frequencies and temperatures, AdaRoPE achieves about 85\% of LoRA's gain over YaRN with 0.3\% of its trained parameters, and it keeps the base model's retrieval accuracy at 4k. Adding parameters does not guarantee better results: DaRoPE's content-dependent positions trail AdaRoPE, and full fine-tuning does not beat LoRA. Positional parameters alone still fall short when many similar keys compete, where LoRA and full fine-tuning help but do not solve the problem, and AdaRoPE's failure on passkey shows that lower perplexity does not guarantee better retrieval.
+
+% Future work lives here, not in its own section (old text: archive/future_work_removed/). It counts toward the page limit.
+\paragraph{Future work.}
+The next step is to explain AdaRoPE's two failures in more depth. On passkey, we traced the failure to the frequencies of layers 8--13, but not why they weaken attention to the key. We would also test whether keeping these frequencies at YaRN's values during training avoids the failure. On multikey\_2, we would measure which wrong needles each model attends to, and why. AdaRoPE's wrong needles come mostly from the start of the context and YaRN's from the end, which suggests that position influences which needle is chosen.
+
+A second question is how small an update to the pretrained weights is enough to tell similar keys apart. Training AdaRoPE with LoRA on a few layers partly repairs passkey but not multikey\_2 (Appendix~\ref{sec:additional-results}); the smallest update that helps there remains open. We would also test whether our findings carry over to larger models and to tasks that combine information from across a document.

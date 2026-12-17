@@ -1,0 +1,22 @@
+% !TEX root = ../main.tex
+% Midway project plan, unchanged except that DaRoPE and weight training moved to Methods. A final report has no project plan:
+% drop what is done and keep only real future work. results/similar_keys.tex has the attention TODO.
+
+\section{Future Work}
+\label{sec:future}
+
+Our remaining work tightens evaluation.
+
+\outdated{This is the midway project plan. Per-task and per-depth results are done, and DaRoPE and weight training moved to the main text. Replace with two or three real next steps, or fold them into the Conclusion.}
+
+\paragraph{Evaluation.}
+We will broaden RULER beyond our current eight NIAH tasks and compare more closely
+to the official evaluation stack.
+We will also break results down per task (not only averages) and plot
+accuracy by needle depth/position for passkey and NIAH-style probes.
+
+\paragraph{Analysis.}
+To explain retrieval wins/losses, we will compare attention weights on
+needle tokens for strong vs.\ weak configurations.
+
+\todo{Candidates: attention analysis at 16k (if not run), a training objective or early stopping that keeps passkey, more models, RULER tasks beyond NIAH.}

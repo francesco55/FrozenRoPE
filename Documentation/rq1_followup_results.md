@@ -1,5 +1,9 @@
 # RQ1 follow-up report: learning rate, initialization and granularity
 
+> **Historical record (2026-11-12).** Paths (`students/...`), selection rule and RQ2/PoSE plans are out of date; results stand for their date. Midway JSONs are in `results/midway/`, the follow-up configs in `configs/archive/rq1_followup/`.
+
+Living cross-RQ summary (incl. temp / PoSE / LoRA): [`findings.md`](findings.md).
+
 **Branch:** `feat/rq1-wo-temp-ruler`; RULER and 50-per-cell passkey on `feat/rq1-wo-temp-ruler`
 **Cluster:** BU SCC (training and PPL/passkey on A100, `scc-212`; RULER on mixed ≥40 GB GPUs)
 **Dates:** 2026-11-11 (training, validation and test evaluation); 2026-11-12 (RULER, passkey re-test)
@@ -106,7 +110,7 @@ All passkey numbers below use the fixed code.
   fp32 positional parameters, gradient checkpointing (non-reentrant), one A100, ~13 min per run.
 - Mode `learned_freq` (no temperature) in every run.
 
-| Config (`configs/rq1/followup/`) | Granularity | Trainable | lr | Start |
+| Config (`configs/archive/rq1_followup/`) | Granularity | Trainable | lr | Start |
 |---|---|---:|---|---|
 | `learned_freq_head_lr1e-2.yaml` | head | 16,384 | 1e-2 | `a = 0` |
 | `learned_freq_head_lr3e-2.yaml` | head | 16,384 | 3e-2 | `a = 0` |
@@ -134,7 +138,7 @@ All passkey numbers below use the fixed code.
   4k / 8k / 16k, RULER's own data and scoring, our inference. Test split: seed 42, 500 samples per
   task per length (12,000 per model). Greedy, batch size 1. Score in percent, averaged over tasks.
   Baselines and temperature runs were scored by teammates on the same test data and settings.
-- Job scripts: `configs/rq1/followup/val_ppl.qsub` (`EVAL=ppl|passkey`, `SPLIT=validation|test`);
+- Job scripts: `configs/archive/rq1_followup/val_ppl.qsub` (`EVAL=ppl|passkey`, `SPLIT=validation|test`);
   RULER `scripts/scc/ruler_prepare.qsub` + `scripts/scc/ruler.qsub`.
 
 ## Results
@@ -283,7 +287,7 @@ Average over the 8 tasks, in percent. Rows other than ours are from teammates
 
 Per task, per layer (ours) vs tuned YaRN at 16k: single_1 0.0 vs 50.4, single_2 2.2 vs 58.6,
 multikey_1 6.2 vs 29.4, multiquery 1.2 vs 21.9; both near 0 on multikey_2/3. Per-task scores for
-every length are in `results/ruler_rq1f_learned_freq_*_lr3e-2_test.json`.
+every length are in `results/midway/ruler_rq1f_learned_freq_*_lr3e-2_test.json`.
 
 - **Ours vs tuned YaRN:** per layer is below tuned YaRN at every length, and collapses at 16k.
 - **The frequencies-only vs temperature pair** (same granularity, lr, start and training data):
@@ -392,13 +396,13 @@ From the repo root on SCC:
 
 ```bash
 # training (one per config)
-qsub -v POSEXT_ROOT=$PWD,POSEXT_STUDENT_ROOT=/projectnb/cs599b1/students/$USER,CONFIG=configs/rq1/followup/learned_freq_layer_lr3e-2.yaml scripts/scc/train.qsub
+qsub -v POSEXT_ROOT=$PWD,POSEXT_STUDENT_ROOT=/projectnb/cs599b1/students/$USER,CONFIG=configs/archive/rq1_followup/learned_freq_layer_lr3e-2.yaml scripts/scc/train.qsub
 
 # evaluation: pick a model (RUN=<outputs dir name>, YARN=default|tuned, STOCK=1),
 # EVAL=ppl|passkey (default ppl), SPLIT=validation|test (default validation)
-qsub -v RUN=rq1f_learned_freq_layer_lr3e-2 configs/rq1/followup/val_ppl.qsub
-qsub -v RUN=rq1f_learned_freq_layer_lr3e-2,EVAL=passkey,SPLIT=test configs/rq1/followup/val_ppl.qsub
-qsub -v YARN=tuned,SPLIT=test configs/rq1/followup/val_ppl.qsub
+qsub -v RUN=rq1f_learned_freq_layer_lr3e-2 configs/archive/rq1_followup/val_ppl.qsub
+qsub -v RUN=rq1f_learned_freq_layer_lr3e-2,EVAL=passkey,SPLIT=test configs/archive/rq1_followup/val_ppl.qsub
+qsub -v YARN=tuned,SPLIT=test configs/archive/rq1_followup/val_ppl.qsub
 
 # RULER (once: bash scripts/scc/ruler_setup.sh on a login node), then one GPU job per length
 MYENV=POSEXT_ROOT=$PWD,POSEXT_STUDENT_ROOT=/projectnb/cs599b1/students/$USER
@@ -406,13 +410,13 @@ qsub -v $MYENV,SPLIT=test scripts/scc/ruler_prepare.qsub
 qsub -hold_jid <prepare job> -v $MYENV,RUN_DIR=outputs/rq1f_learned_freq_layer_lr3e-2,SPLIT=test,LENGTHS=16384 scripts/scc/ruler.qsub
 # combine the lengths into one file (each job only writes its own length)
 uv run python -m posext.eval.ruler score --pred-dir outputs/ruler/rq1f_learned_freq_layer_lr3e-2/test \
-  --out results/ruler_rq1f_learned_freq_layer_lr3e-2_test.json
+  --out results/midway/ruler_rq1f_learned_freq_layer_lr3e-2_test.json
 
 # passkey re-test, 50 per cell
 uv run python -m posext.eval.passkey --run outputs/rq1f_learned_freq_layer_lr3e-2 --seed 1 \
-  --n-per-cell 50 --device cuda --out results/passkey_n50/test_passkey_n50_nandini_layer_lr3e-2.json
+  --n-per-cell 50 --device cuda --out results/midway/passkey_n50/test_passkey_n50_nandini_layer_lr3e-2.json
 ```
 
 Outputs: `outputs/rq1f_*/`, RULER predictions `outputs/ruler/<run>/test/`. Logs: `logs/`.
-Results: `results/<val|test>_<ppl|passkey>_<name>.json`, `results/ruler_<run>_test.json`,
-`results/passkey_n50/`.
+Results: `results/midway/<val|test>_<ppl|passkey>_<name>.json`, `results/ruler_<run>_test.json`,
+`results/midway/passkey_n50/`.

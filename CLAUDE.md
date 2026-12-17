@@ -11,14 +11,16 @@ L' = 16384 by training **only positional parameters** inside RoPE, and compare a
 training-free baselines (Position Interpolation, YaRN default and grid-tuned).
 RQ1: learned frequency scales (+ per-head temperature) at three granularities.
 RQ2: same parameters learned from 4k sequences only, using PoSE position skipping.
+**(RQ2 was cut, `Documentation/next_steps_plan.md`; its code and tests stay. RQ2 notes below are historical.)**
 RQ3: DaRoPE-style learned slow-band coordinates retrofitted onto the frozen model.
 RQ4 (stretch): add LoRA on W_Q/W_K, then full fine-tuning, to locate the remaining gap.
 
 Team of 3. Compute: Boston University SCC (SGE scheduler, A100/L40S-class GPUs).
 
-## Current task: build the skeleton
+## Current phase (2026-12-14)
 
-Build a working, tested skeleton. Do **not** run large experiments yet. In order:
+Skeleton done; experiments running on SCC. Current plan and open items:
+`Documentation/next_steps_plan.md`. The original skeleton steps (all done):
 
 1. Package layout and `requirements.txt` with **pinned** versions (especially `transformers`;
    see "Proposed choices" for the suggested version).
@@ -31,16 +33,16 @@ Build a working, tested skeleton. Do **not** run large experiments yet. In order
 8. YaRN grid-search script (evaluation only, no training).
 9. SCC job-script templates and a README with setup and run instructions.
 
-Leave RQ4 (LoRA, full fine-tuning) as a stub with a TODO.
+RQ4 (LoRA, full fine-tuning) is implemented (step 9 notes).
 
 ## Status and implementation notes
 
-Branch `chore/skeleton-setup`. Update this list as steps land.
+Update this list as steps land.
 
 - [x] 1. uv env (Python 3.11): `pyproject.toml`, `uv.lock`, `requirements.txt` exported via
   `uv export`. Pin verified on the real checkpoint: `uv run python scripts/check_env.py`.
 - [x] 2. `posext/models/olmo2_posext.py` + `positional.py`, all six modes.
-- [x] 3. Tests: `uv run pytest` (323 tests, 11 opt-in skips, CPU, ~5 s).
+- [x] 3. Tests: `uv run pytest` (492 tests collected, 12 opt-in skips, CPU, ~8 s).
   - `tests/test_identity.py`: identity for every mode (default/contiguous/gapped positions,
     lengths 1..L, beyond L, SDPA, KV-cache generation, from_pretrained).
   - `tests/test_positional.py`: slow-band mask, yarn/pi vs stock, config guards, shapes at
@@ -50,8 +52,7 @@ Branch `chore/skeleton-setup`. Update this list as steps land.
     doubled scaling, exact AdaScale values), per-layer/per-head isolation and gradients,
     non-reentrant checkpointing, bf16 rotation precision, and the PoSE masking regression.
   - Real checkpoint, opt-in: `POSEXT_REAL_CKPT=1 uv run pytest -m real` (~1 min CPU).
-  - Still to add: FA2 + PoSE test on an SCC GPU.
-  - Review of the suite and its follow-ups: `Documentation/test_review.md`.
+  - FA2 + PoSE GPU test: moot since RQ2 was cut.
 - [x] 4. `posext/models/build.py`: `load_model` (checks model facts for OLMo-2-1B),
   `freeze_backbone`, `count_parameters` / `log_parameter_counts`,
   `enable_gradient_checkpointing` (non-reentrant), `save_positional` / `load_positional` /
@@ -70,9 +71,53 @@ Branch `chore/skeleton-setup`. Update this list as steps land.
 - [x] 7. `posext/eval/ppl.py`, `passkey.py`, `shortctx.py` (lm-eval), `ruler.py`
   (`setup` / `prepare` / `run` / `score`; RULER's data + scoring, our inference; see notes).
   Shared loading + greedy generation: `posext/eval/common.py`. Tests: `tests/test_ruler.py`.
+  - Short-context retention (2026-12-14, `shortctx.py`): MMLU 5-shot in cloze form
+    (`mmlu_continuation`; letter form is near chance at 1B) + HellaSwag/ARC-E/PIQA 0-shot, headline
+    `acc_norm`, group scores recomputed size-weighted (lm-eval's MMLU group aggregates `acc` only).
+    In-memory model via `load_eval_model` + lm-eval `HFLM` (LoRA/FFT/training-free, no export),
+    `max_length` 4096. Pipeline: `pipeline.sh shortctx <sweeps>` (one job per sweep, selected
+    variant, datasets fetched on the login node, jobs offline) -> `test_shortctx_<v>.json`.
+    A forgetting check (mainly RQ4), not context extension. Tests: `test_shortctx.py`, `test_pipeline.py`.
+  - RULER speedups (2026-12-02, opt-in, README "Faster RULER"): `--max-batch-tokens` (left-padded,
+    length-sorted batches; `greedy_generate_batch` switches AdaScale to `positions` during the
+    call, because `cache_position` counts pads; exact vs batch 1 in fp32 for every mode, tested).
+    bf16 check done (next bullet): accurate but not faster, so off. `--max-new-tokens` is a protocol change (team decision; 64
+    costs <= 0.6 pts on 8-task averages of cached runs). Prediction `.meta.json` now carries a
+    model fingerprint + token budget (older files accepted once). Pipeline:
+    `--ruler-max-batch-tokens`, `--ruler-max-new-tokens`, `--ruler-split-tasks` (length x task array).
+  - Batching checked in bf16 on SCC (2026-12-02, jobs 9074796/97): scores equal within noise, **no
+    speedup** (1,237 vs 1,260 s per 1,200 samples), so it stays off. bf16 greedy decoding is not
+    string-reproducible even at batch 1 (~57-61% identical predictions between runs): compare
+    RULER runs by score, never by exact predictions. Fingerprint hashes every top-level
+    `*.safetensors` of a run (RQ4 LoRA / full-FT weights), positional-only fingerprints unchanged.
+  - Handoff (2026-12-02, `Documentation/handoff.md`): pipeline `--ruler-val` (RULER validation,
+    2,400 samples, per variant in the variant job) + `--metric ruler` (val RULER avg @16k),
+    `--test-ppl-max-sequences`; `train_summary.json` `cost` block (GPU-hours over resumes,
+    steady s/step, tokens, mode, trainable params, GPU); `env.sh` `POSEXT_SHARED_ROOT` (auto in
+    `projects/FrozenRoPE/`), `.qsub` default root = submitting checkout;
+    `scripts/scc/queue_experiment_plan.sh` (all arms, arm list left to the implementer);
+    `posext/tradeoff.py` (retrieval vs trainable params / GPU-hours table + plot). Tests:
+    `test_pipeline.py`, `test_train.py`, `test_ruler.py`, `test_tradeoff.py`.
+  - RULER depth analysis (2026-12-03, `posext/eval/ruler_depth.py`, README "RULER by depth"):
+    accuracy by gold-needle depth (Wilson CIs) + wrong-answer kinds (distractor copy with source
+    depth / needle offset vs a uniform-random-distractor baseline, query/needle key repeats,
+    hallucinated, no value). Single-answer NIAH tasks only; depth in tokens within the context
+    (agrees with RULER's `token_position_answer` within 0.5 pts). Written by `ruler_merge` as
+    `test_ruler_depth_<v>.json`; backfill `pipeline ruler_depth <sweeps>`. Tests: `test_ruler_depth.py`.
+  - Passkey depth analysis (2026-12-03, `posext/eval/passkey_depth.py`, README "Passkey by depth"):
+    from saved `test_passkey_*.json` details, accuracy by length x depth (Wilson CIs), share of wrong
+    answers per cell, and wrong-answer kinds (near miss: dropped/added/substituted digit or key
+    fragment; other number; filler incl. broken filler; other text). All-correct models are skipped.
+    Not a pipeline stage. Tests: `test_passkey_depth.py`.
 - [x] 8. `posext/baselines/yarn_grid.py` (val PPL @16k + val passkey → combined z-score).
-- [x] 9. `scripts/scc/{train,eval,yarn_grid}.qsub` (placeholders) + README run instructions.
-  RQ4 stub: `posext/rq4.py`.
+- [x] 9. `scripts/scc/{train,eval,yarn_grid}.qsub` (ready to use, for one-off jobs) + README run instructions.
+  RQ4 LoRA: `posext/rq4.py` + `configs/rq4/` (peft on W_Q/W_K; `uv sync --extra lora`).
+  Full backbone FT (`train.full_ft`): **fp32 master weights + autocast to `dtype`** (2026-12-14,
+  ported from `feat/rq4-full-ft`; `train.master_dtype` / `autocast_context`). Before this, AdamW
+  updated bf16 weights directly and steps were rounded away for |w| > lr·2^8 (only 7-20% of linear
+  weights moved): FFT runs without `"master_dtype": "float32"` in `positional_config.json` are
+  invalid; `load_trained` refuses them (override: `POSEXT_ALLOW_INVALID_FFT=1`, e.g. for the old-vs-new
+  comparison). `full.safetensors` is now fp32 (~6 GB). Tests: `tests/test_full_ft.py`.
   - Overnight pipeline: `scripts/scc/pipeline.sh <config> --sweep key=v1,v2` (`posext/pipeline.py`,
     `scripts/scc/sweep_stage.qsub`): train array -> val PPL/passkey -> select -> test PPL/passkey +
     RULER (array, one job per length) -> merge, chained with `-hold_jid`. Baselines (none/pi/yarn)
@@ -90,8 +135,8 @@ Branch `chore/skeleton-setup`. Update this list as steps land.
     DataLoader draws from the global RNG and would otherwise reshuffle training data (tested).
     Learned RQ1 configs are one epoch (`max_sequences` = `steps` = 500). Sweep selection ranks on
     passkey at 16k (`plan.selection.passkey_length`; older plans keep all-length passkey).
-    **Open team decision:** the exact PPL/passkey weighting for selection (README, Selection);
-    combined z-score is the interim default, don't treat it as settled.
+    **Selection default:** val passkey@16k (`--metric passkey`). Combined NLL+passkey z-score
+    remains available via `--metric combined` (weights still configurable).
     Why: val PPL did not predict 16k passkey in the RQ1 sweeps (best-NLL run: 0.14 at 16k; two
     runs 0.04 NLL apart: 0.10 vs 0.98), and repeating 100 chunks x5 showed no memorization.
     Tests: `tests/test_train.py`.
@@ -126,8 +171,8 @@ Notes for the remaining steps:
   compare against stock with an explicit all-ones mask when the cache is off.
 - **FlashAttention-2** has a separate packed-sequence path keyed on `position_ids` (new
   sequence at every position 0, batch size 1). PoSE ids start at 0 exactly once, so it should
-  be fine, and with the all-ones mask FA2 may take its masked path instead. **Unverified:**
-  needs a GPU test on SCC with PoSE positions.
+  be fine, and with the all-ones mask FA2 may take its masked path instead. Unverified
+  (only matters for PoSE, i.e. RQ2, which was cut).
 - **PG-19 source: the `emozilla/pg19` Parquet mirror** (`deepmind/pg19` needs a loading
   script that `datasets` >= 4 refuses to run). Validation (50) and test (100) are complete and
   checked on load; train has 13,684 of 28,602 books (plenty for positional-only training).
@@ -210,6 +255,7 @@ from `arange(seq_len)`.
 | `learned_freq` | θ̂ = exp(a)·θ, a init 0; `granularity` ∈ {shared, layer, head} | a |
 | `learned_freq_temp` | as above + per-head temperature (`temp.form`: `constant` or `adascale`) | a + temperature params |
 | `darope` | slow bands use a learned coordinate (below); fast bands stock | w_h, α_h |
+| `darope_temp` | `darope` + per-head temperature (`temp.*`, as above); our variant, not in the paper | w_h, α_h + temperature params |
 
 Parameter shapes: shared `a ∈ R^{64}`; layer `R^{16×64}`; head `R^{16×16×64}`.
 Temperature: applied by scaling each head's **queries only** before attention (keys,
@@ -268,6 +314,33 @@ state; because OLMo-2's residual stream is un-normalized, apply a parameter-free
 normalization to x before the projection (make this a config flag, default on).
 Parameters per head: 2048 + 1, ≈ 525k total.
 
+`darope.length` (default None = native L) sets the L of the coordinate. With 4L = 16384,
+positions up to 16k stay distinct and the model equals stock RoPE at init up to 16k (the
+"learned interpolation" reading); with native L, everything past 4k saturates on slow bands
+("clamp + content"). For `darope_temp`, `init_from_yarn` sets only the temperature (YaRN's f²);
+the coordinate stays at its DaRoPE init. `train.steps: 0` saves the initial parameters, so
+untrained DaRoPE runs through the normal pipeline (`configs/rq3/darope_init.yaml`).
+RQ3 arms (2026-12-14, team decision): **4L is the main setting.** On a frozen backbone the
+native-L coordinate barely trains past 4k (dc/d(w·x̃) ≈ 0.04 there vs ~1000 mid-window at α = 1),
+so it reduces to a clamp. Swept over lr 3e-4/1e-3/3e-3: `darope_4L` and `darope_temp_4L` (f² init).
+Alternatives (not ablations) at darope_temp_4L's selected lr only (`DAROPE_TEMP_LR` in
+`scripts/scc/queue_experiment_plan.sh`): `darope_temp_native` (native L). `darope_init` (native L) is the untrained baseline.
+**4L result (2026-12-15, d1214):** the 4L arms do not extend context (passkey@16k 0, val PPL@16k
+>= 62, PPL@4k 31-319 rising with lr). α stays ≈ 1 (Adam moves it at most lr·steps); only w moves,
+and w·x̃ jitters each token's slow-band coordinate (also inside 4k). A coordinate spanning [0, 4L]
+puts slow bands at unseen angles (what the paper's bound avoids), and σ(α·logit p) cannot express
+a uniform compression (endpoints fixed; α < 1 stretches early positions). `darope_temp_4L_tau1` was
+dropped. **`darope.prior_length` P** (default None = L): β = logit((m + 0.5)/P). `darope_pi` /
+`darope_temp_pi` use L = 4096, P = 16384: the coordinate stays in the trained range (the paper's
+bound) and starts at (m + 0.5)/4 = PI ×4 on slow bands, fast bands stock. Swept lr 1e-4/3e-4/1e-3;
+`darope_pi_init` is its untrained baseline. `prior_length` is left out of the saved config when
+None, so earlier runs still load.
+**`darope.fast_bands`** (`stock` default | `yarn`, fixed, not trained; left out of the saved config when
+`stock`): the PI-prior arms start with a 4x frequency jump at band 31/32 (val PPL@4k 153-186 untrained),
+which a frozen model cannot absorb and training only partly repairs. `yarn` uses YaRN's ramp (`pos.yarn`) on
+the fast bands, so `darope_temp_yarn` equals tuned YaRN at init (PPL@4k 17.2; baseline = `yarn_tuned`).
+Code requires YaRN to scale every slow band by L/P. Swept lr 3e-5/1e-4/3e-4.
+
 ## Freezing
 
 `requires_grad=False` on every original parameter; only positional parameters train.
@@ -308,7 +381,7 @@ count at startup and store it with results.
   needle-in-a-haystack variants (team decision 2026-11-11); variable tracking (`vt`) and the
   other RULER tasks are available via `--tasks`.
 - `eval/shortctx.py`: HellaSwag, ARC-Easy, PIQA via `lm-evaluation-harness`.
-- RQ3 extra probe: key–value recall with many competing pairs (stub for now).
+- RQ3 extra probe: key–value recall with many competing pairs (not implemented; dropped).
 - All results are written as JSON keyed by config name and seed.
 
 ## Baselines
@@ -333,10 +406,9 @@ count at startup and store it with results.
 
 ## SCC
 
-Provide `scripts/scc/train.qsub` and `eval.qsub` templates (SGE: `qsub`, project flag,
-GPU count and type requests, wall time, module loads, conda env activation). Leave
-project name and resource values as clearly marked placeholders; check flags against
-BU SCC documentation rather than guessing.
+`scripts/scc/*.qsub` are filled in (project `cs599b1`, `gpu_c=8.0`, `gpu_memory`, no GPU-type
+pin: GPU-hours are not a figure axis). Experiments go through `scripts/scc/pipeline.sh` /
+`queue_experiment_plan.sh` (README). Check flags against BU SCC documentation rather than guessing.
 
 ## Conventions
 

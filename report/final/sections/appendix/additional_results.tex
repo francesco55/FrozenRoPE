@@ -1,0 +1,103 @@
+% !TEX root = ../../main.tex
+% Full results behind the main text, same protocol as Table tab:main.
+
+\section{Additional Results}
+\label{sec:additional-results}
+
+\paragraph{RULER by task and length.}
+Table~\ref{tab:per-task-full} breaks the RULER averages of Table~\ref{tab:main} down by task. Accuracy on multikey\_2 falls sharply with length: LoRA loses about two thirds of its accuracy from 4k to 16k, and AdaRoPE loses almost all of it. The difficulty with similar keys is not only a long-context problem: on this task, AdaRoPE is worse than the base model even at 4k, while LoRA is better.
+
+\input{tables/per_task_full}
+
+\paragraph{Short-context benchmarks.}
+Table~\ref{tab:short} compares the methods on short inputs. On MMLU, HellaSwag and PIQA, every method stays within about one point of the base model. ARC-Easy drops more: about 1 point for AdaRoPE and 3 for LoRA and full fine-tuning. Even YaRN loses at most 2 points on any benchmark, so its retrieval loss at 4k does not carry over to these much shorter inputs.
+
+\input{tables/short_context}
+
+% Regenerate: figures/make_figs.py. Replaces the poster's heatmap, which includes the invalid full fine-tuning run.
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\columnwidth]{fig_depth_multikey1.pdf}
+  \caption{Accuracy (\%) on multikey\_1 by needle position (0: start of the context, 90: last tenth, just before the question). Trained methods are averaged over three seeds of training. Each cell covers 33--65 prompts, which gives a 95\% interval of up to about $\pm$17 points for a single run.}
+  \label{fig:depth}
+\end{figure}
+
+% multikey_1 @16k, pooled seeds, depth 0-30 / 30-60 / 60-90 / 90-100%: YaRN 55/16/12/53, AdaRoPE 52/59/71/90, LoRA Q/K 76/68/67/95,
+% LoRA 76/65/73/93, full FT 71/70/72/91.
+\paragraph{RULER by needle position.}
+Figure~\ref{fig:depth} shows multikey\_1, the task where position matters most for AdaRoPE at 16k. YaRN is \emph{lost in the middle} \citep{liu2024lost}: it finds about half of the needles near either end of the context but few in between. The base model already shows a weaker form of this at 4k. AdaRoPE removes the dip, but it still misses more needles the farther they are from the question. Its gap to LoRA is therefore largest in the first third of the context and nearly gone just before the question. Full fine-tuning follows the same pattern as LoRA.
+
+% multikey_2 @16k, all prompts and seeds. Wrong needles from the first tenth, per seed: AdaRoPE 99/97/81%
+% (of 187/179/53 wrong needles), LoRA Q/K 44/47/40%, LoRA 28/45/20%, full FT 45/24/34%, DaRoPE 41/53/49%; chance 10%. YaRN: last tenth 60% (of 169).
+% Two separate findings: AdaRoPE returns early needles on multikey_2 but misses early needles on multikey_1. Do not merge them into one "position bias".
+% Do NOT use the pooled "AdaRoPE 55% from the first tenth" (multikey_1 and _2 together).
+\paragraph{Wrong answers on multikey\_2.}
+Table~\ref{tab:error-kinds} sorts every answer by type. In about 70\% of the prompts, AdaRoPE gives a number that is not in the context, or no number at all. In another 28\%, it returns the value of a wrong needle. The number of wrong needles varies across seeds (187, 179 and 53 of 500 prompts), but on every seed at least 81\% of them come from the first tenth of the context, where chance is 10\%. YaRN prefers the other end, with 60\% of its wrong needles from the last tenth. LoRA has a weaker preference for the start (20--45\%). The pattern is specific to this task: on multikey\_1, only 3--4\% of AdaRoPE's wrong needles come from the first tenth.
+
+\input{tables/error_kinds}
+
+% Head diagnostic, test split, 100 prompts per task, one seed. Jobs 9217335 (layer subsets), 9255457/59 (attention), 9274817 (margin).
+% Late heads = the five heads of layers 11-13 with the largest passkey gap (head_sets.json, late_gap5). Selectivity (right / (right + wrong) mass)
+% on multikey_2: 0.02-0.09 vs ~0.001 for equal attention. Needles per 16k multikey_2 test prompt: 885-910 (one right).
+% Source: projects/FrozenRoPE/nnandini/head_attention/; Documentation/head_attention_analysis.md on feature/head-attention-analysis.
+\paragraph{Attention to wrong needles, and a small LoRA.}
+On multikey\_2 and multikey\_3 at 16k, the wrong needles take 84--98\% of the attention that the five heads of layers 11--13 with the largest passkey gap give to needle values, in YaRN, AdaRoPE and AdaRoPE with LoRA (one seed, 100 prompts per task). A multikey\_2 prompt at 16k holds about 900 needles, of which one is right, so the right needle still gets far more attention than any single wrong one. At the first answer token, the median log-probability of the right value minus that of the best wrong value is between $-2.1$ and $-4.7$ on both tasks, for YaRN, AdaRoPE, and LoRA Q/K with AdaRoPE or with YaRN. On multikey\_1 it is about zero for YaRN, positive for every trained model, and grows with the number of trained weights. Training LoRA on the query and key projections of only a few layers together with AdaRoPE raises passkey accuracy at 16k from 4\% to 23\% (layers 11--13), 62\% (layers 8--13) and 71\% (layers 0--5), but multikey\_2 stays at 1--2\%, as for AdaRoPE alone.
+
+\paragraph{Passkey by depth.}
+Table~\ref{tab:passkey-depth} shows where the key is found at 16k. YaRN is weakest at depth 0.75, and almost all of its errors are near misses, such as a dropped digit. AdaRoPE fails at nearly every depth, including just before the question, by continuing the filler text. At 8k it succeeds at every depth.
+
+\input{tables/passkey_depth}
+
+\paragraph{Stopping AdaRoPE early.}
+Table~\ref{tab:early-stop} compares the final AdaRoPE checkpoints with the checkpoint that has the highest validation passkey accuracy, which is step 100, the first one saved, on every seed. The main results use the final checkpoints, as for every other method. After 100 of the 500 steps, AdaRoPE already has nearly all of its final RULER accuracy at 16k and is about two points lower at 4k and 8k. At that point two seeds still match YaRN on passkey, but the third has already dropped to 29\%, so stopping early helps but is not reliable.
+
+\input{tables/early_stop}
+
+% Mean tau at steps 100/200/300/400/500 (lr 3e-3): seed 0 .791/.830/.848/.856/.860, seed 1 .791/.830/.848/.856/.862,
+% seed 2 .793/.832/.849/.855/.861; start .694. Do NOT claim that passkey breaks once mean tau passes a threshold (about 0.78):
+% at step 100 the means match across seeds, but passkey is 80/27/77%.
+The average temperature does not explain the collapse. Attention becomes flatter during training: the mean temperature $\tau$ rises from 0.69 to 0.79 after 100 steps and to 0.86 at the end. But this path is nearly identical on all three seeds, while passkey accuracy at step 100 ranges from 27\% to 80\%. The learned frequencies of a few layers do explain it, as shown next.
+
+% Layers chosen on passkey prompts with seed 7 (100 prompts; val uses seed 0, test seed 1).
+% Temperature-only reset: passkey@16k 1/0/0% (3 seeds, jobs 9263504/9263685/9263686). Smaller blocks (seed 0, job 9263684):
+% L0-7 45%, L8-10 50%, L11-13 19%, L14-15 4% (L8-13 96%). Band split in L8-13 (jobs 9275073/76/77): slow 32-63 47/86/64%,
+% middle 20-31 21/19/1%, fast 0-19 9/0/1%, all 96/96/92%. 100 paired prompts each.
+\paragraph{Resetting the frequencies of layers 8--13.}
+Table~\ref{tab:reset} compares the final AdaRoPE models with the same models after the frequencies of layers 8--13 are set back to YaRN's values, without retraining. The learned temperatures and the frequencies of all other layers stay as trained. On every seed, the reset restores passkey and most of the attention to the key. Averaged over seeds, it costs 0.8 points of RULER at 16k and at most 2 points at shorter lengths. We chose these layers on separate passkey prompts, not on the test prompts. Resetting the temperatures instead leaves passkey at 0--1\%, so the failure lies in the frequencies. No smaller part is enough: on one seed, resetting a smaller block of layers restores at most 50\%, and within layers 8--13, no single range of bands restores passkey on every seed (slow bands alone: 47--86\%).
+
+\input{tables/reset}
+
+% Final AdaRoPE parameters (positional.safetensors: xpt3_pos_only lr 3e-3, d1214_pos_only_s{1,2}), relative to the tuned-YaRN start.
+% Frequency ratio exp(a - a_YaRN): median 0.99-1.04 in every band group; bands 32-63, 10th-90th percentile about 0.80-1.30.
+% Logit scale up to 4k, (ln 2)^gamma / tau: starts at 1.44, median 1.15, above 1 in 98% of heads. Scale at 16k / at 4k: median 1.02,
+% 10th-90th percentile 0.95-1.08. Correlation between seeds: a - a_YaRN 0.79-0.80, tau 0.95-0.96.
+\paragraph{What AdaRoPE learns.}
+Frequencies and temperatures move in different ways. The typical frequency stays close to YaRN's, but individual heads move in both directions: on the slow bands, most end up between 20\% slower and 30\% faster. The temperature instead moves the same way in nearly every head. Attention becomes flatter than in YaRN, though it stays sharper than in the base model, and it barely changes with length. These changes are similar across seeds (correlations of about 0.8 for frequencies and 0.95 for temperatures), so heads appear to specialize consistently rather than drift at random. This may explain why per-head values work better than shared ones in our ablations (Appendix~\ref{sec:ablations}).
+
+% Source: Documentation/Poster.md, Part 2 (multikey_1 test #401; YaRN tuned, AdaRoPE seed 0). YaRN's multikey_1 misses: 225 of 351 have no number.
+\paragraph{Example prompt.}
+Figure~\ref{fig:example-prompt} shows a shortened multikey\_1 prompt. YaRN returns the number closest to the question instead of the one asked for, and AdaRoPE answers correctly. We chose this prompt because the error is easy to see, but it is not YaRN's most common one: in 225 of its 351 wrong answers on this task, YaRN gives no number at all.
+
+\begin{figure}[!htbp]
+\footnotesize
+\raggedright
+\hrule\vspace{4pt}
+A special magic number is hidden within the following text. Make sure to memorize it. I will quiz you about the number afterwards.\\
+{[\ldots]}\\
+\textbf{(48\%) One of the special magic numbers for dashing-refusal is: 5688532.}\\
+{[\ldots]}\\
+(51\%) One of the special magic numbers for malicious-vector is: 3063211.\\
+{[\ldots]}\\
+(79\%) One of the special magic numbers for noiseless-dynasty is: 4537478.\\
+{[\ldots]}\\
+(100\%) One of the special magic numbers for hilarious-stot is: 2505169.\\
+What is the special magic number for dashing-refusal mentioned in the provided text?
+\vspace{4pt}\hrule\vspace{4pt}
+\textbf{YaRN:} 2505169 (wrong needle)\\
+\textbf{AdaRoPE:} 5688532 (correct)
+\vspace{4pt}\hrule
+\caption{A multikey\_1 test prompt at 16k, with the answers of YaRN and AdaRoPE (one seed). The correct needle is in bold. Percentages give each needle's position in the context and are not part of the prompt; [\ldots] marks omitted essay text.}
+\label{fig:example-prompt}
+\end{figure}
+
+% fig5_error_mix.png in Documentation/figures/depth_trimmed includes the invalid full fine-tuning run.

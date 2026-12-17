@@ -1,0 +1,16 @@
+% !TEX root = ../main.tex
+% Structure: two claims, one subsection each, matching the two contributions in the introduction. Supporting detail is in the appendix.
+% FEEDBACK: make the RQ4 results central; the discussion was meandering.
+% Instructions: numbers belong in tables and plots, not in the main text.
+% Earlier versions: archive/results_before_restructure/ (by method), archive/sections45_before_restructure/ (three questions),
+% archive/results_five_subsections/ (five questions).
+
+\section{Results}
+\label{sec:results}
+
+\input{tables/main_results}
+
+Table~\ref{tab:main} gives the main results, which support two claims. Training only positional parameters recovers most of the long-context accuracy that LoRA gains (\S\ref{sec:results-positional}). What they leave unsolved is retrieval among many similar keys, and AdaRoPE also fails the simpler passkey test (\S\ref{sec:results-remains}).
+
+\input{sections/results/positional_parameters}
+\input{sections/results/what_remains}

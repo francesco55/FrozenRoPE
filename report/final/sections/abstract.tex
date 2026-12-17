@@ -1,0 +1,8 @@
+% !TEX root = ../main.tex
+% Rewritten 2026-12-16 (old version: archive/abstract_before_rewrite.tex). Under 250 words.
+% Numbers: Table tab:main, RULER at 16k: YaRN 23.9, AdaRoPE 57.0, LoRA 62.6. 85% = (57.0 - 23.9) / (62.6 - 23.9); 0.3% = 16.9K / 6.03M.
+% 4k: base 72.8, AdaRoPE 74.9.
+
+\begin{abstract}
+Language models that use rotary position embeddings (RoPE) fail on inputs longer than those they were pretrained on. Fine-tuning on longer text helps, but it usually updates millions or even billions of parameters. We ask how many and which parameters actually need to be trained to extend a model's context. We extend OLMo-2-1B from 4k to 16k tokens and compare methods that train from 17 thousand to 1.48 billion parameters on the same data. The smallest, AdaRoPE, freezes all pretrained weights and learns only how each attention head encodes position and how sharply it attends. On the RULER retrieval benchmark at 16k tokens, it reaches 57\% accuracy, against 24\% for YaRN and 63\% for LoRA. AdaRoPE thus achieves about 85\% of LoRA's gain over YaRN with 0.3\% of its trained parameters, and it preserves the base model's accuracy at 4k.
+\end{abstract}
