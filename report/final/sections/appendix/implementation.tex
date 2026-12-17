@@ -13,7 +13,7 @@ We search 144 settings on the base model, without training: factor $s \in \{4, 6
 
 % Source: Documentation/next_steps_plan.md, "Learning rates swept". DaRoPE here is the version in Table tab:main.
 \paragraph{Learning rates.}
-We sweep AdaRoPE over $\{1, \mathbf{3}\}{\times}10^{-3}$, DaRoPE over $\{0.1, \mathbf{0.3}, 1, 3\}{\times}10^{-4}$, both LoRA versions over $\{1, \mathbf{3}\}{\times}10^{-4}$ and full fine-tuning over $\{0.3, \mathbf{1}, 3, 10\}{\times}10^{-5}$, with the selected value in bold. The frequency-only and temperature-only controls use AdaRoPE's rate. LoRA uses rank 8, $\alpha = 16$ and dropout 0.05.
+We sweep AdaRoPE over $\{1, \mathbf{3}\}{\times}10^{-3}$, DaRoPE over $\{0.1, \mathbf{0.3}, 1, 3\}{\times}10^{-4}$, both LoRA versions over $\{1, \mathbf{3}\}{\times}10^{-4}$ and full fine-tuning over $\{0.3, \mathbf{1}, 3, 10\}{\times}10^{-5}$, with the selected value in bold. AdaRoPE and LoRA both selected the higher of only two rates, so their best scores may be somewhat higher. The frequency-only and temperature-only controls use AdaRoPE's rate. LoRA uses rank 8, $\alpha = 16$ and dropout 0.05.
 
 \paragraph{RULER.}
 We generate the prompts with RULER's own scripts and score them with its string match, under greedy decoding. Test and validation prompts use different seeds (42 and 1234). Inference uses our own Hugging Face code, because RULER's vLLM pipeline cannot run our patched attention.

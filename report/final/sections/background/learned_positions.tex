@@ -6,4 +6,4 @@
 
 Other methods learn these settings from data. LeRoPE \citep{karypis2026lerope} learns one set of frequencies shared by all heads, in models trained from scratch. AdaRoPE \citep{wang2026adarope} learns frequencies and an attention temperature for each head. Its authors already apply it to \emph{frozen} pretrained models, where it beats YaRN. DaRoPE \citep{levy2026darope} instead makes the slow-band position depend on the token's content, and has only been trained from scratch.
 
-What is missing is a comparison with training the weights. The AdaRoPE authors train positions alone on 100 documents, and LoRA in a separate experiment on 600 million tokens. We train both, as well as DaRoPE and full fine-tuning, on the same data.
+What is missing is a comparison with methods that update the pretrained weights, such as LoRA, on equal data. The AdaRoPE authors train positions alone on 100 documents, and LoRA in a separate experiment on 600 million tokens. We train both, as well as DaRoPE and full fine-tuning, on the same data.

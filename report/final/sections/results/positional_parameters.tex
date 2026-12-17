@@ -1,0 +1,34 @@
+% !TEX root = ../../main.tex
+% Claim 1. Full fine-tuning: use only the fp32-master run (d1214_fft_yarn); xp_fft_* and xpt3_fft_* are invalid (CLAUDE.md, step 9).
+% The poster's 58.4 and its claim "similar to full fine-tuning" come from an invalid run.
+
+\subsection{Training 17K positional parameters recovers most of LoRA's gain}
+\label{sec:results-positional}
+
+% Source: figures/make_figs.py (values and sweeps listed there).
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{fig_tradeoff.pdf}
+  \caption{RULER accuracy at 16k against the number of trained parameters. Trained methods are means over three seeds; vertical lines show the range.}
+  \label{fig:tradeoff}
+\end{figure}
+
+\input{tables/freq_temp_controls}
+
+% 85% = (57.0 - 23.9) / (62.6 - 23.9); 0.3% = 16.9K / 6.03M.
+% RULER@16k per seed: AdaRoPE 57.4/57.1/56.4, LoRA 63.2/59.5/65.2, LoRA Q/K 60.2/59.5/61.2, full FT 60.0/61.1/58.6.
+% Full FT really trained: on all 3 seeds 100% of attention/MLP/output-head weights moved (73-75% of attention/MLP after bf16 rounding, as evaluated).
+\paragraph{Accuracy at 16k.}
+Without changing a single pretrained weight, AdaRoPE more than doubles the RULER accuracy of tuned YaRN at 16k (Figure~\ref{fig:tradeoff}). This is about 85\% of LoRA's gain over YaRN, with only 0.3\% of LoRA's trained parameters. The remaining gap is small but consistent, since both LoRA versions beat AdaRoPE on every seed. Full fine-tuning does not widen it: although it updates all 1.48B pretrained weights, it scores about the same as LoRA Q/K.
+
+% Short-context benchmarks: Table tab:short. Largest drops: AdaRoPE 0.9 (ARC-Easy), LoRA Q/K 3.6, LoRA 2.8, full FT 3.0.
+\paragraph{Accuracy at 4k.}
+The gain at 16k does not come at the expense of shorter inputs. While YaRN loses over a third of the base model's RULER accuracy at 4k, AdaRoPE keeps all of it, and so meets both of our criteria for success. On short-context benchmarks, all methods score about the same as the base model (Appendix, Table~\ref{tab:short}).
+
+% Controls: one half of AdaRoPE frozen at tuned YaRN, AdaRoPE's learning rate, no sweep (d1215_temp_only, d1215_freq_only).
+% 16k share of the gain: frequencies (49.5 - 23.9) / 33.1 = 77%, temperature (30.2 - 23.9) / 33.1 = 19%.
+% DaRoPE: d1215_darope_temp_yarn and _s{1,2}. Failed versions and details: appendix/darope.tex.
+\paragraph{Which parameters matter.}
+To see which half of AdaRoPE brings the gain, we train each one alone and keep the other at YaRN's values (Table~\ref{tab:freq-temp}). At 16k, most of the gain comes from the per-head frequencies, which reach about three quarters of it on their own, compared with about one fifth for the temperature. At 4k, however, both are needed to return to the base model's accuracy.
+
+Adding more positional parameters is not enough by itself. DaRoPE, which lets a token's content shift its position, trains 31 times as many parameters as AdaRoPE, but it scores 15 points lower at 16k and stays below the base model at 4k (Appendix~\ref{sec:darope-results}).

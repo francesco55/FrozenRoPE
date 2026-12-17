@@ -11,11 +11,11 @@ Method & What is trained & Parameters \\
 \midrule
 YaRN, tuned      & nothing & 0 \\
 \midrule
-\multicolumn{3}{@{}l}{\textit{Positions (weights frozen)}} \\
+\multicolumn{3}{@{}l}{\textit{Positional parameters (pretrained weights frozen)}} \\
 AdaRoPE          & frequencies, temperature & 16.9K \\
 DaRoPE           & content position, temperature & 525K \\
 \midrule
-\multicolumn{3}{@{}l}{\textit{Weights (positions fixed at tuned YaRN)}} \\
+\multicolumn{3}{@{}l}{\textit{Updates to pretrained weights (positions fixed)}} \\
 LoRA Q/K         & update to query, key & 1.05M \\
 LoRA             & update to all linear layers & 6.03M \\
 Full fine-tuning & all weights & 1.48B \\

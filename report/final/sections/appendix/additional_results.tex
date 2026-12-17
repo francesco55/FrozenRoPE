@@ -5,12 +5,12 @@
 \label{sec:additional-results}
 
 \paragraph{RULER by task and length.}
-Table~\ref{tab:per-task-full} breaks the RULER averages of Table~\ref{tab:main} down by task. Accuracy on multikey\_2 falls sharply with length: LoRA loses about two thirds of its accuracy from 4k to 16k, and AdaRoPE loses almost all of it.
+Table~\ref{tab:per-task-full} breaks the RULER averages of Table~\ref{tab:main} down by task. Accuracy on multikey\_2 falls sharply with length: LoRA loses about two thirds of its accuracy from 4k to 16k, and AdaRoPE loses almost all of it. The difficulty with similar keys is not only a long-context problem: on this task, AdaRoPE is worse than the base model even at 4k, while LoRA is better.
 
 \input{tables/per_task_full}
 
 \paragraph{Short-context benchmarks.}
-Table~\ref{tab:short} gives the scores behind \S\ref{sec:results-short}.
+Table~\ref{tab:short} compares the methods on short inputs. On MMLU, HellaSwag and PIQA, every method stays within about one point of the base model. ARC-Easy drops more: about 1 point for AdaRoPE and 3 for LoRA and full fine-tuning. Even YaRN loses at most 2 points on any benchmark, so its retrieval loss at 4k does not carry over to these much shorter inputs.
 
 \input{tables/short_context}
 
@@ -22,11 +22,17 @@ Table~\ref{tab:short} gives the scores behind \S\ref{sec:results-short}.
   \label{fig:depth}
 \end{figure}
 
+% multikey_1 @16k, pooled seeds, depth 0-30 / 30-60 / 60-90 / 90-100%: YaRN 55/16/12/53, AdaRoPE 52/59/71/90, LoRA Q/K 76/68/67/95,
+% LoRA 76/65/73/93, full FT 71/70/72/91.
 \paragraph{RULER by needle position.}
-Figure~\ref{fig:depth} shows multikey\_1, the task where position matters most for AdaRoPE at 16k. Even at 4k, the base model is weaker in the middle of the context. At 16k, YaRN makes this much worse and finds few needles between 50\% and 80\%. AdaRoPE repairs the middle and trails LoRA mainly in the first third. Full fine-tuning follows the same pattern as LoRA.
+Figure~\ref{fig:depth} shows multikey\_1, the task where position matters most for AdaRoPE at 16k. YaRN is \emph{lost in the middle} \citep{liu2024lost}: it finds about half of the needles near either end of the context but few in between. The base model already shows a weaker form of this at 4k. AdaRoPE removes the dip, but it still misses more needles the farther they are from the question. Its gap to LoRA is therefore largest in the first third of the context and nearly gone just before the question. Full fine-tuning follows the same pattern as LoRA.
 
+% multikey_2 @16k, all prompts and seeds. Wrong needles from the first tenth, per seed: AdaRoPE 99/97/81%
+% (of 187/179/53 wrong needles), LoRA Q/K 44/47/40%, LoRA 28/45/20%, full FT 45/24/34%, DaRoPE 41/53/49%; chance 10%. YaRN: last tenth 60% (of 169).
+% Two separate findings: AdaRoPE returns early needles on multikey_2 but misses early needles on multikey_1. Do not merge them into one "position bias".
+% Do NOT use the pooled "AdaRoPE 55% from the first tenth" (multikey_1 and _2 together).
 \paragraph{Wrong answers on multikey\_2.}
-Table~\ref{tab:error-kinds} sorts every answer by type. For AdaRoPE, the number of wrong needles varies across seeds (187, 179 and 53 of 500 prompts), but on every seed most of them come from the first tenth. On multikey\_1, only 3--4\% do, which is below chance.
+Table~\ref{tab:error-kinds} sorts every answer by type. In about 70\% of the prompts, AdaRoPE gives a number that is not in the context, or no number at all. In another 28\%, it returns the value of a wrong needle. The number of wrong needles varies across seeds (187, 179 and 53 of 500 prompts), but on every seed at least 81\% of them come from the first tenth of the context, where chance is 10\%. YaRN prefers the other end, with 60\% of its wrong needles from the last tenth. LoRA has a weaker preference for the start (20--45\%). The pattern is specific to this task: on multikey\_1, only 3--4\% of AdaRoPE's wrong needles come from the first tenth.
 
 \input{tables/error_kinds}
 
@@ -50,6 +56,13 @@ The average temperature does not explain the collapse. Attention becomes flatter
 Table~\ref{tab:reset} compares the final AdaRoPE models with the same models after the frequencies of layers 8--13 are set back to YaRN's values, without retraining. The learned temperatures and the frequencies of all other layers stay as trained. On every seed, the reset restores passkey and most of the attention to the key. Averaged over seeds, it costs 0.8 points of RULER at 16k and at most 2 points at shorter lengths. We chose these layers on separate passkey prompts, not on the test prompts.
 
 \input{tables/reset}
+
+% Final AdaRoPE parameters (positional.safetensors: xpt3_pos_only lr 3e-3, d1214_pos_only_s{1,2}), relative to the tuned-YaRN start.
+% Frequency ratio exp(a - a_YaRN): median 0.99-1.04 in every band group; bands 32-63, 10th-90th percentile about 0.80-1.30.
+% Logit scale up to 4k, (ln 2)^gamma / tau: starts at 1.44, median 1.15, above 1 in 98% of heads. Scale at 16k / at 4k: median 1.02,
+% 10th-90th percentile 0.95-1.08. Correlation between seeds: a - a_YaRN 0.79-0.80, tau 0.95-0.96.
+\paragraph{What AdaRoPE learns.}
+Frequencies and temperatures move in different ways. The typical frequency stays close to YaRN's, but individual heads move in both directions: on the slow bands, most end up between 20\% slower and 30\% faster. The temperature instead moves the same way in nearly every head. Attention becomes flatter than in YaRN, though it stays sharper than in the base model, and it barely changes with length. These changes are similar across seeds (correlations of about 0.8 for frequencies and 0.95 for temperatures), so heads appear to specialize consistently rather than drift at random. This may explain why per-head values work better than shared ones in our ablations (Appendix~\ref{sec:ablations}).
 
 % Source: Documentation/Poster.md, Part 2 (multikey_1 test #401; YaRN tuned, AdaRoPE seed 0). YaRN's multikey_1 misses: 225 of 351 have no number.
 \paragraph{Example prompt.}

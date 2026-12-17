@@ -1,7 +1,7 @@
 % !TEX root = ../../main.tex
 % configs/rq4/{lora_qk_yarn_tuned,lora_all_yarn_tuned,fft_yarn_tuned}.yaml
 
-\subsection{Training the weights}
+\subsection{LoRA and full fine-tuning}
 \label{sec:weights}
 
-To see how much is left to gain beyond positions, we also train the weights, with positions fixed. LoRA \citep{hu2022lora} keeps each weight matrix frozen and adds a trained low-rank update, the product of two thin matrices. We use rank 8, either on the query and key projections only, which set where each head attends, or on every linear layer. Full fine-tuning trains all weights.
+To see how much is left to gain beyond positions, we also update the pretrained weights, with positions fixed at tuned YaRN. LoRA \citep{hu2022lora} keeps each weight matrix frozen and adds a trained low-rank update, the product of two thin matrices. We use rank 8, either on the query and key projections only, which set where each head attends, or on every linear layer. Full fine-tuning trains all weights.

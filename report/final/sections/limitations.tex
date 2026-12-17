@@ -10,7 +10,7 @@ We study one 1B-parameter model, one extension (4k to 16k), and training text fr
 Our long-context tests are synthetic retrieval and perplexity. We do not test tasks that require using a long input, such as summarization, multi-hop question answering, or reasoning over a document. High RULER accuracy therefore does not show that the model uses its full context well.
 
 \paragraph{Reliability.}
-AdaRoPE fails passkey at 16k on every seed, and neither the training loss nor RULER reveals it. Resetting the frequencies of six layers repairs this failure, but we designed the repair after seeing it, and other simple tasks may fail in ways we did not test. AdaRoPE's RULER gains should therefore not be taken as reliable retrieval in general.
+AdaRoPE fails passkey at 16k on every seed, and neither the training loss nor RULER reveals it. Resetting the frequencies of six layers repairs this failure, but we designed the repair after seeing it, and other simple tasks may fail in ways we did not test.
 
 \paragraph{Comparison.}
 Every method trains for only 500 steps on about 8M tokens, and more training could favor the methods with more parameters. The learning-rate grids are small and differ in size. Main results use three seeds, but the temperature-only control, the RULER scores of the frequency-only control, and the failed DaRoPE versions use one.
