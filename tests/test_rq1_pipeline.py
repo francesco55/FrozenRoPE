@@ -93,7 +93,7 @@ def test_passkey_prompt_lengths() -> None:
     # otherwise a minimal whitespace tokenizer stand-in.
     try:
         tok = AutoTokenizer.from_pretrained("allenai/OLMo-2-0425-1B", local_files_only=True)
-    except Exception:
+    except OSError:
         pytest.skip("OLMo-2 tokenizer not cached; passkey length test needs it offline")
     v1 = generate_passkey_prompts(tok, lengths=(128, 256), depths=(0.0, 1.0), n_per_cell=1, seed=0,
                                   prompt_version="v1")
@@ -134,7 +134,7 @@ def test_passkey_generation_matches_full_forward() -> None:
         eos_token_id = 0
 
         @staticmethod
-        def decode(ids, skip_special_tokens=True):  # noqa: ARG004
+        def decode(ids, skip_special_tokens=True):
             return " ".join(str(int(i)) for i in ids)
 
     text = answer_passkey(model, _Tok(), PasskeyPrompt(prompt, "00000", len(prompt), 0.0), max_new_tokens=6)

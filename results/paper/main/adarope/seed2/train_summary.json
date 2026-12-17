@@ -1,0 +1,51 @@
+{
+  "name": "rq4_pos_only_temp_head_yarn",
+  "seed": 2,
+  "steps": 500,
+  "parameter_counts": {
+    "trainable": 16896,
+    "total": 1484933632,
+    "trainable_tensors": {
+      "model.posext.a": 16384,
+      "model.posext.tau": 256,
+      "model.posext.gamma": 256
+    }
+  },
+  "epochs": 1.0,
+  "output_dir": "outputs/sweeps/d1214_pos_only_s2/runs/rq4_pos_only_temp_head_yarn",
+  "seconds": 1500.729728937149,
+  "peak_gpu_memory_gb": 11.56,
+  "gpu_name": "NVIDIA L40S",
+  "master_dtype": "bfloat16",
+  "cost": {
+    "mode": "learned_freq_temp",
+    "trainable_parameters": 16896,
+    "regime": "long",
+    "seq_len": 16384,
+    "target_len": 16384,
+    "batch_size": 1,
+    "steps": 500,
+    "tokens_per_step": 16384,
+    "tokens_seen": 8192000,
+    "train_seconds": 1091.48,
+    "gpu_hours": 0.3032,
+    "steady_s_per_step": 2.1818,
+    "steps_timed": 495,
+    "resumed_from_step": 0,
+    "gpu_name": "NVIDIA L40S"
+  },
+  "validation": {
+    "rounds": 5,
+    "seconds": 409.1187496185303,
+    "last": {
+      "step": 500,
+      "nll@4096": 2.676778256893158,
+      "ppl@4096": 14.538179484794867,
+      "nll@16384": 2.6802498400211334,
+      "ppl@16384": 14.588737691137002,
+      "passkey": 0.0,
+      "passkey@16384": 0.0,
+      "seconds": 82.19388055801392
+    }
+  }
+}

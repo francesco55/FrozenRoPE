@@ -1,0 +1,233 @@
+file,source
+ablations/base/passkey.json,FrozenRoPE/results/sweeps/rq1_none/test_passkey_v2_n50_rq1_none.json
+ablations/base/ppl.json,FrozenRoPE/results/sweeps/rq1_none/test_ppl_rq1_none.json
+ablations/base/ruler.json,FrozenRoPE/results/sweeps/rq1_none/test_ruler_rq1_none.json
+ablations/freq_from_zero/head/config.yaml,repo: configs/archive/rq1_followup/learned_freq_head_lr3e-2.yaml
+ablations/freq_from_zero/head/passkey.json,results_archive/results/midway/passkey_n50/test_passkey_v2_n50_nandini_head_lr3e-2.json
+ablations/freq_from_zero/head/ppl.json,results_archive/results/midway/test_ppl_rq1f_learned_freq_head_lr3e-2.json
+ablations/freq_from_zero/head/ruler.json,results_archive/results/midway/ruler_rq1f_learned_freq_head_lr3e-2_test.json
+ablations/freq_from_zero/layer/config.yaml,repo: configs/archive/rq1_followup/learned_freq_layer_lr3e-2.yaml
+ablations/freq_from_zero/layer/passkey.json,results_archive/results/midway/passkey_n50/test_passkey_v2_n50_nandini_layer_lr3e-2.json
+ablations/freq_from_zero/layer/ppl.json,results_archive/results/midway/test_ppl_rq1f_learned_freq_layer_lr3e-2.json
+ablations/freq_from_zero/layer/ruler.json,results_archive/results/midway/ruler_rq1f_learned_freq_layer_lr3e-2_test.json
+ablations/freq_from_zero/shared/config.yaml,repo: configs/archive/rq1_followup/learned_freq_shared_lr3e-2.yaml
+ablations/freq_from_zero/shared/passkey.json,results_archive/results/midway/passkey_n50/test_passkey_v2_n50_nandini_shared_lr3e-2.json
+ablations/freq_from_zero/shared/ppl.json,results_archive/results/midway/test_ppl_rq1f_learned_freq_shared_lr3e-2.json
+ablations/freq_from_zero/shared/ruler.json,results_archive/results/midway/ruler_rq1f_learned_freq_shared_lr3e-2_test.json
+ablations/freq_temp_from_yarn/head/config.yaml,FrozenRoPE/outputs/sweeps/temp_head_inityarn/runs/rq1_learned_freq_temp_head__lr1e-2/config.yaml
+ablations/freq_temp_from_yarn/head/passkey.json,FrozenRoPE/results/sweeps/temp_head_inityarn/test_passkey_v2_n50_rq1_learned_freq_temp_head__lr1e-2.json
+ablations/freq_temp_from_yarn/head/ppl.json,FrozenRoPE/results/sweeps/temp_head_inityarn/test_ppl_rq1_learned_freq_temp_head__lr1e-2.json
+ablations/freq_temp_from_yarn/head/ruler.json,FrozenRoPE/results/sweeps/temp_head_inityarn/test_ruler_rq1_learned_freq_temp_head__lr1e-2.json
+ablations/freq_temp_from_yarn/layer/config.yaml,FrozenRoPE/outputs/sweeps/temp_layer_inityarn/runs/rq1_learned_freq_temp_layer__lr1e-2/config.yaml
+ablations/freq_temp_from_yarn/layer/passkey.json,FrozenRoPE/results/sweeps/temp_layer_inityarn/test_passkey_v2_n50_rq1_learned_freq_temp_layer__lr1e-2.json
+ablations/freq_temp_from_yarn/layer/ppl.json,FrozenRoPE/results/sweeps/temp_layer_inityarn/test_ppl_rq1_learned_freq_temp_layer__lr1e-2.json
+ablations/freq_temp_from_yarn/layer/ruler.json,FrozenRoPE/results/sweeps/temp_layer_inityarn/test_ruler_rq1_learned_freq_temp_layer__lr1e-2.json
+ablations/freq_temp_from_yarn/shared/config.yaml,FrozenRoPE/outputs/sweeps/temp_shared_inityarn/runs/rq1_learned_freq_temp_shared__lr1e-2/config.yaml
+ablations/freq_temp_from_yarn/shared/passkey.json,FrozenRoPE/results/sweeps/temp_shared_inityarn/test_passkey_v2_n50_rq1_learned_freq_temp_shared__lr1e-2.json
+ablations/freq_temp_from_yarn/shared/ppl.json,FrozenRoPE/results/sweeps/temp_shared_inityarn/test_ppl_rq1_learned_freq_temp_shared__lr1e-2.json
+ablations/freq_temp_from_yarn/shared/ruler.json,FrozenRoPE/results/sweeps/temp_shared_inityarn/test_ruler_rq1_learned_freq_temp_shared__lr1e-2.json
+ablations/freq_temp_from_zero/head/config.yaml,FrozenRoPE/outputs/sweeps/temp_head_init0/runs/rq1_learned_freq_temp_head__lr3e-2/config.yaml
+ablations/freq_temp_from_zero/head/passkey.json,FrozenRoPE/results/sweeps/temp_head_init0/test_passkey_v2_n50_rq1_learned_freq_temp_head__lr3e-2.json
+ablations/freq_temp_from_zero/head/ppl.json,FrozenRoPE/results/sweeps/temp_head_init0/test_ppl_rq1_learned_freq_temp_head__lr3e-2.json
+ablations/freq_temp_from_zero/head/ruler.json,FrozenRoPE/results/sweeps/temp_head_init0/test_ruler_rq1_learned_freq_temp_head__lr3e-2.json
+ablations/freq_temp_from_zero/layer/config.yaml,FrozenRoPE/outputs/sweeps/temp_layer_init0/runs/rq1_learned_freq_temp_layer__lr3e-2/config.yaml
+ablations/freq_temp_from_zero/layer/passkey.json,FrozenRoPE/results/sweeps/temp_layer_init0/test_passkey_v2_n50_rq1_learned_freq_temp_layer__lr3e-2.json
+ablations/freq_temp_from_zero/layer/ppl.json,FrozenRoPE/results/sweeps/temp_layer_init0/test_ppl_rq1_learned_freq_temp_layer__lr3e-2.json
+ablations/freq_temp_from_zero/layer/ruler.json,FrozenRoPE/results/sweeps/temp_layer_init0/test_ruler_rq1_learned_freq_temp_layer__lr3e-2.json
+ablations/freq_temp_from_zero/shared/config.yaml,FrozenRoPE/outputs/sweeps/temp_shared_init0/runs/rq1_learned_freq_temp_shared__lr3e-2/config.yaml
+ablations/freq_temp_from_zero/shared/passkey.json,FrozenRoPE/results/sweeps/temp_shared_init0/test_passkey_v2_n50_rq1_learned_freq_temp_shared__lr3e-2.json
+ablations/freq_temp_from_zero/shared/ppl.json,FrozenRoPE/results/sweeps/temp_shared_init0/test_ppl_rq1_learned_freq_temp_shared__lr3e-2.json
+ablations/freq_temp_from_zero/shared/ruler.json,FrozenRoPE/results/sweeps/temp_shared_init0/test_ruler_rq1_learned_freq_temp_shared__lr3e-2.json
+ablations/pi/passkey.json,FrozenRoPE/results/sweeps/rq1_pi/test_passkey_v2_n50_rq1_pi.json
+ablations/pi/ppl.json,FrozenRoPE/results/sweeps/rq1_pi/test_ppl_rq1_pi.json
+ablations/pi/ruler.json,FrozenRoPE/results/sweeps/rq1_pi/test_ruler_rq1_pi.json
+ablations/yarn_default/passkey.json,FrozenRoPE/results/sweeps/rq1_yarn_default/test_passkey_v2_n50_rq1_yarn_default.json
+ablations/yarn_default/ppl.json,FrozenRoPE/results/sweeps/rq1_yarn_default/test_ppl_rq1_yarn_default.json
+ablations/yarn_default/ruler.json,FrozenRoPE/results/sweeps/rq1_yarn_default/test_ruler_rq1_yarn_default.json
+ablations/yarn_tuned/passkey.json,FrozenRoPE/results/sweeps/rq1_yarn_tuned/test_passkey_v2_n50_rq1_yarn_tuned.json
+ablations/yarn_tuned/ppl.json,FrozenRoPE/results/sweeps/rq1_yarn_tuned/test_ppl_rq1_yarn_tuned.json
+ablations/yarn_tuned/ruler.json,FrozenRoPE/results/sweeps/rq1_yarn_tuned/test_ruler_rq1_yarn_tuned.json
+controls/frequencies_only/seed0/config.yaml,fdzeolla/FrozenRoPE/outputs/sweeps/d1215_freq_only/runs/rq4_pos_only_temp_head_yarn/config.yaml
+controls/frequencies_only/seed0/passkey.json,fdzeolla/FrozenRoPE/results/sweeps/d1215_freq_only/test_passkey_rq4_pos_only_temp_head_yarn.json
+controls/frequencies_only/seed0/ppl.json,fdzeolla/FrozenRoPE/results/sweeps/d1215_freq_only/test_ppl_rq4_pos_only_temp_head_yarn.json
+controls/frequencies_only/seed0/ruler.json,fdzeolla/FrozenRoPE/results/sweeps/d1215_freq_only/test_ruler_rq4_pos_only_temp_head_yarn.json
+controls/frequencies_only/seed1/config.yaml,fdzeolla/FrozenRoPE/outputs/sweeps/d1216_freq_only_s1/runs/rq4_pos_only_temp_head_yarn/config.yaml
+controls/frequencies_only/seed1/passkey.json,fdzeolla/FrozenRoPE/results/sweeps/d1216_freq_only_s1/test_passkey_rq4_pos_only_temp_head_yarn.json
+controls/frequencies_only/seed1/ppl.json,fdzeolla/FrozenRoPE/results/sweeps/d1216_freq_only_s1/test_ppl_rq4_pos_only_temp_head_yarn.json
+controls/frequencies_only/seed2/config.yaml,fdzeolla/FrozenRoPE/outputs/sweeps/d1216_freq_only_s2/runs/rq4_pos_only_temp_head_yarn/config.yaml
+controls/frequencies_only/seed2/passkey.json,fdzeolla/FrozenRoPE/results/sweeps/d1216_freq_only_s2/test_passkey_rq4_pos_only_temp_head_yarn.json
+controls/frequencies_only/seed2/ppl.json,fdzeolla/FrozenRoPE/results/sweeps/d1216_freq_only_s2/test_ppl_rq4_pos_only_temp_head_yarn.json
+controls/temperature_only/seed0/config.yaml,fdzeolla/FrozenRoPE/outputs/sweeps/d1215_temp_only/runs/rq4_pos_only_temp_head_yarn/config.yaml
+controls/temperature_only/seed0/passkey.json,fdzeolla/FrozenRoPE/results/sweeps/d1215_temp_only/test_passkey_rq4_pos_only_temp_head_yarn.json
+controls/temperature_only/seed0/ppl.json,fdzeolla/FrozenRoPE/results/sweeps/d1215_temp_only/test_ppl_rq4_pos_only_temp_head_yarn.json
+controls/temperature_only/seed0/ruler.json,fdzeolla/FrozenRoPE/results/sweeps/d1215_temp_only/test_ruler_rq4_pos_only_temp_head_yarn.json
+darope_variants/4L/config.yaml,fdzeolla/FrozenRoPE/outputs/sweeps/d1214_darope_4L/runs/rq3_darope_4L__lr3e-4/config.yaml
+darope_variants/4L/passkey.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_darope_4L/test_passkey_rq3_darope_4L__lr3e-4.json
+darope_variants/4L/ppl.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_darope_4L/test_ppl_rq3_darope_4L__lr3e-4.json
+darope_variants/4L/ruler.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_darope_4L/test_ruler_rq3_darope_4L__lr3e-4.json
+darope_variants/4L/selection.json,fdzeolla/FrozenRoPE/outputs/sweeps/d1214_darope_4L/selection.json
+darope_variants/4L_temp/config.yaml,fdzeolla/FrozenRoPE/outputs/sweeps/d1214_darope_temp_4L/runs/rq3_darope_temp_4L__lr3e-4/config.yaml
+darope_variants/4L_temp/passkey.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_darope_temp_4L/test_passkey_rq3_darope_temp_4L__lr3e-4.json
+darope_variants/4L_temp/ppl.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_darope_temp_4L/test_ppl_rq3_darope_temp_4L__lr3e-4.json
+darope_variants/4L_temp/ruler.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_darope_temp_4L/test_ruler_rq3_darope_temp_4L__lr3e-4.json
+darope_variants/4L_temp/selection.json,fdzeolla/FrozenRoPE/outputs/sweeps/d1214_darope_temp_4L/selection.json
+darope_variants/native_L_untrained/config.yaml,fdzeolla/FrozenRoPE/outputs/sweeps/d1214_darope_init/runs/rq3_darope_init/config.yaml
+darope_variants/native_L_untrained/passkey.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_darope_init/test_passkey_rq3_darope_init.json
+darope_variants/native_L_untrained/ppl.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_darope_init/test_ppl_rq3_darope_init.json
+darope_variants/native_L_untrained/ruler.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_darope_init/test_ruler_rq3_darope_init.json
+darope_variants/pi_prior/config.yaml,fdzeolla/FrozenRoPE/outputs/sweeps/d1215_darope_pi/runs/rq3_darope_pi__lr1e-4/config.yaml
+darope_variants/pi_prior/passkey.json,fdzeolla/FrozenRoPE/results/sweeps/d1215_darope_pi/test_passkey_rq3_darope_pi__lr1e-4.json
+darope_variants/pi_prior/ppl.json,fdzeolla/FrozenRoPE/results/sweeps/d1215_darope_pi/test_ppl_rq3_darope_pi__lr1e-4.json
+darope_variants/pi_prior/selection.json,fdzeolla/FrozenRoPE/outputs/sweeps/d1215_darope_pi/selection.json
+darope_variants/pi_prior_temp/config.yaml,fdzeolla/FrozenRoPE/outputs/sweeps/d1215_darope_temp_pi/runs/rq3_darope_temp_pi__lr3e-4/config.yaml
+darope_variants/pi_prior_temp/passkey.json,fdzeolla/FrozenRoPE/results/sweeps/d1215_darope_temp_pi/test_passkey_rq3_darope_temp_pi__lr3e-4.json
+darope_variants/pi_prior_temp/ppl.json,fdzeolla/FrozenRoPE/results/sweeps/d1215_darope_temp_pi/test_ppl_rq3_darope_temp_pi__lr3e-4.json
+darope_variants/pi_prior_temp/ruler.json,fdzeolla/FrozenRoPE/results/sweeps/d1215_darope_temp_pi/test_ruler_rq3_darope_temp_pi__lr3e-4.json
+darope_variants/pi_prior_temp/selection.json,fdzeolla/FrozenRoPE/outputs/sweeps/d1215_darope_temp_pi/selection.json
+darope_variants/pi_prior_untrained/config.yaml,fdzeolla/FrozenRoPE/outputs/sweeps/d1215_darope_pi_init/runs/rq3_darope_pi_init/config.yaml
+darope_variants/pi_prior_untrained/val_ppl.json,fdzeolla/FrozenRoPE/outputs/sweeps/d1215_darope_pi_init/runs/rq3_darope_pi_init/val_ppl.json
+early_stop/seed0/passkey.json,FrozenRoPE/results/sweeps/xpt3_pos_only_snap_lr3e-3_s100/test_passkey_rq4_pos_only_temp_head_yarn__lr3e-3__step100.json
+early_stop/seed0/ppl.json,FrozenRoPE/results/sweeps/xpt3_pos_only_snap_lr3e-3_s100/test_ppl_rq4_pos_only_temp_head_yarn__lr3e-3__step100.json
+early_stop/seed0/ruler.json,FrozenRoPE/results/sweeps/xpt3_pos_only_snap_lr3e-3_s100/test_ruler_rq4_pos_only_temp_head_yarn__lr3e-3__step100.json
+early_stop/seed1/passkey.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_pos_only_s1_snap_s100/test_passkey_rq4_pos_only_temp_head_yarn__step100.json
+early_stop/seed1/ppl.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_pos_only_s1_snap_s100/test_ppl_rq4_pos_only_temp_head_yarn__step100.json
+early_stop/seed1/ruler.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_pos_only_s1_snap_s100/test_ruler_rq4_pos_only_temp_head_yarn__step100.json
+early_stop/seed2/passkey.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_pos_only_s2_snap_s100/test_passkey_rq4_pos_only_temp_head_yarn__step100.json
+early_stop/seed2/ppl.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_pos_only_s2_snap_s100/test_ppl_rq4_pos_only_temp_head_yarn__step100.json
+early_stop/seed2/ruler.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_pos_only_s2_snap_s100/test_ruler_rq4_pos_only_temp_head_yarn__step100.json
+longlora/seed0/config.yaml,git branch feat/rq4-longlora: configs/rq4/longlora_yarn_tuned.yaml (lora.lr set to the selected 3e-4)
+longlora/seed0/ruler.json,git branch feat/rq4-longlora: results/sweeps/rq4_longlora_yarn/test_ruler_rq4_longlora_yarn_tuned__lr3e-4.json
+main/adarope/seed0/config.yaml,FrozenRoPE/outputs/sweeps/xpt3_pos_only/runs/rq4_pos_only_temp_head_yarn__lr3e-3/config.yaml
+main/adarope/seed0/passkey.json,FrozenRoPE/results/sweeps/xpt3_pos_only/test_passkey_rq4_pos_only_temp_head_yarn__lr3e-3.json
+main/adarope/seed0/ppl.json,FrozenRoPE/results/sweeps/xpt3_pos_only/test_ppl_rq4_pos_only_temp_head_yarn__lr3e-3.json
+main/adarope/seed0/ruler.json,FrozenRoPE/results/sweeps/xpt3_pos_only/test_ruler_rq4_pos_only_temp_head_yarn__lr3e-3.json
+main/adarope/seed0/ruler_by_depth.json,recomputed from the predictions in outputs/sweeps/xpt3_pos_only/ruler_test (posext.eval.ruler_depth)
+main/adarope/seed0/selection.json,FrozenRoPE/outputs/sweeps/xpt3_pos_only/selection.json
+main/adarope/seed0/selection_default_yarn_start.json,FrozenRoPE/outputs/sweeps/xp_pos_only/selection.json
+main/adarope/seed0/train_summary.json,FrozenRoPE/outputs/sweeps/xpt3_pos_only/runs/rq4_pos_only_temp_head_yarn__lr3e-3/train_summary.json
+main/adarope/seed0/val_history.jsonl,FrozenRoPE/outputs/sweeps/xpt3_pos_only/runs/rq4_pos_only_temp_head_yarn__lr3e-3/val_history.jsonl
+main/adarope/seed1/config.yaml,fdzeolla/FrozenRoPE/outputs/sweeps/d1214_pos_only_s1/runs/rq4_pos_only_temp_head_yarn/config.yaml
+main/adarope/seed1/passkey.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_pos_only_s1/test_passkey_rq4_pos_only_temp_head_yarn.json
+main/adarope/seed1/ppl.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_pos_only_s1/test_ppl_rq4_pos_only_temp_head_yarn.json
+main/adarope/seed1/ruler.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_pos_only_s1/test_ruler_rq4_pos_only_temp_head_yarn.json
+main/adarope/seed1/ruler_by_depth.json,recomputed from the predictions in outputs/sweeps/d1214_pos_only_s1/ruler_test (posext.eval.ruler_depth)
+main/adarope/seed1/short_context.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_pos_only_s1/test_shortctx_rq4_pos_only_temp_head_yarn.json
+main/adarope/seed1/train_summary.json,fdzeolla/FrozenRoPE/outputs/sweeps/d1214_pos_only_s1/runs/rq4_pos_only_temp_head_yarn/train_summary.json
+main/adarope/seed1/val_history.jsonl,fdzeolla/FrozenRoPE/outputs/sweeps/d1214_pos_only_s1/runs/rq4_pos_only_temp_head_yarn/val_history.jsonl
+main/adarope/seed2/config.yaml,fdzeolla/FrozenRoPE/outputs/sweeps/d1214_pos_only_s2/runs/rq4_pos_only_temp_head_yarn/config.yaml
+main/adarope/seed2/passkey.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_pos_only_s2/test_passkey_rq4_pos_only_temp_head_yarn.json
+main/adarope/seed2/ppl.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_pos_only_s2/test_ppl_rq4_pos_only_temp_head_yarn.json
+main/adarope/seed2/ruler.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_pos_only_s2/test_ruler_rq4_pos_only_temp_head_yarn.json
+main/adarope/seed2/ruler_by_depth.json,recomputed from the predictions in outputs/sweeps/d1214_pos_only_s2/ruler_test (posext.eval.ruler_depth)
+main/adarope/seed2/short_context.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_pos_only_s2/test_shortctx_rq4_pos_only_temp_head_yarn.json
+main/adarope/seed2/train_summary.json,fdzeolla/FrozenRoPE/outputs/sweeps/d1214_pos_only_s2/runs/rq4_pos_only_temp_head_yarn/train_summary.json
+main/adarope/seed2/val_history.jsonl,fdzeolla/FrozenRoPE/outputs/sweeps/d1214_pos_only_s2/runs/rq4_pos_only_temp_head_yarn/val_history.jsonl
+main/base/passkey.json,FrozenRoPE/results/sweeps/xp_base_none/test_passkey_rq1_none.json
+main/base/ppl.json,FrozenRoPE/results/sweeps/xp_base_none/test_ppl_rq1_none.json
+main/base/ruler.json,FrozenRoPE/results/sweeps/xp_base_none/test_ruler_rq1_none.json
+main/base/ruler_by_depth.json,recomputed from the predictions in outputs/sweeps/xp_base_none/ruler_test (posext.eval.ruler_depth)
+main/base/short_context.json,FrozenRoPE/results/sweeps/rq1_none/test_shortctx_rq1_none.json
+main/darope/seed0/config.yaml,fdzeolla/FrozenRoPE/outputs/sweeps/d1215_darope_temp_yarn/runs/rq3_darope_temp_yarn__lr3e-5/config.yaml
+main/darope/seed0/passkey.json,fdzeolla/FrozenRoPE/results/sweeps/d1215_darope_temp_yarn/test_passkey_rq3_darope_temp_yarn__lr3e-5.json
+main/darope/seed0/ppl.json,fdzeolla/FrozenRoPE/results/sweeps/d1215_darope_temp_yarn/test_ppl_rq3_darope_temp_yarn__lr3e-5.json
+main/darope/seed0/ruler.json,fdzeolla/FrozenRoPE/results/sweeps/d1215_darope_temp_yarn/test_ruler_rq3_darope_temp_yarn__lr3e-5.json
+main/darope/seed0/ruler_by_depth.json,recomputed from the predictions in outputs/sweeps/d1215_darope_temp_yarn/ruler_test (posext.eval.ruler_depth)
+main/darope/seed0/selection.json,fdzeolla/FrozenRoPE/outputs/sweeps/d1215_darope_temp_yarn/selection.json
+main/darope/seed0/selection_lr1e-5.json,fdzeolla/FrozenRoPE/outputs/sweeps/d1215_darope_temp_yarn_lr1e-5/selection.json
+main/darope/seed0/short_context.json,fdzeolla/FrozenRoPE/results/sweeps/d1215_darope_temp_yarn/test_shortctx_rq3_darope_temp_yarn__lr3e-5.json
+main/darope/seed0/train_summary.json,fdzeolla/FrozenRoPE/outputs/sweeps/d1215_darope_temp_yarn/runs/rq3_darope_temp_yarn__lr3e-5/train_summary.json
+main/darope/seed1/config.yaml,fdzeolla/FrozenRoPE/outputs/sweeps/d1215_darope_temp_yarn_s1/runs/rq3_darope_temp_yarn/config.yaml
+main/darope/seed1/passkey.json,fdzeolla/FrozenRoPE/results/sweeps/d1215_darope_temp_yarn_s1/test_passkey_rq3_darope_temp_yarn.json
+main/darope/seed1/ppl.json,fdzeolla/FrozenRoPE/results/sweeps/d1215_darope_temp_yarn_s1/test_ppl_rq3_darope_temp_yarn.json
+main/darope/seed1/ruler.json,fdzeolla/FrozenRoPE/results/sweeps/d1215_darope_temp_yarn_s1/test_ruler_rq3_darope_temp_yarn.json
+main/darope/seed1/ruler_by_depth.json,recomputed from the predictions in outputs/sweeps/d1215_darope_temp_yarn_s1/ruler_test (posext.eval.ruler_depth)
+main/darope/seed1/short_context.json,fdzeolla/FrozenRoPE/results/sweeps/d1215_darope_temp_yarn_s1/test_shortctx_rq3_darope_temp_yarn.json
+main/darope/seed1/train_summary.json,fdzeolla/FrozenRoPE/outputs/sweeps/d1215_darope_temp_yarn_s1/runs/rq3_darope_temp_yarn/train_summary.json
+main/darope/seed2/config.yaml,fdzeolla/FrozenRoPE/outputs/sweeps/d1215_darope_temp_yarn_s2/runs/rq3_darope_temp_yarn/config.yaml
+main/darope/seed2/passkey.json,fdzeolla/FrozenRoPE/results/sweeps/d1215_darope_temp_yarn_s2/test_passkey_rq3_darope_temp_yarn.json
+main/darope/seed2/ppl.json,fdzeolla/FrozenRoPE/results/sweeps/d1215_darope_temp_yarn_s2/test_ppl_rq3_darope_temp_yarn.json
+main/darope/seed2/ruler.json,fdzeolla/FrozenRoPE/results/sweeps/d1215_darope_temp_yarn_s2/test_ruler_rq3_darope_temp_yarn.json
+main/darope/seed2/ruler_by_depth.json,recomputed from the predictions in outputs/sweeps/d1215_darope_temp_yarn_s2/ruler_test (posext.eval.ruler_depth)
+main/darope/seed2/train_summary.json,fdzeolla/FrozenRoPE/outputs/sweeps/d1215_darope_temp_yarn_s2/runs/rq3_darope_temp_yarn/train_summary.json
+main/fft/seed0/config.yaml,fdzeolla/FrozenRoPE/outputs/sweeps/d1214_fft_yarn/runs/rq4_fft_yarn_tuned__lr1e-5/config.yaml
+main/fft/seed0/passkey.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_fft_yarn/test_passkey_rq4_fft_yarn_tuned__lr1e-5.json
+main/fft/seed0/ppl.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_fft_yarn/test_ppl_rq4_fft_yarn_tuned__lr1e-5.json
+main/fft/seed0/ruler.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_fft_yarn/test_ruler_rq4_fft_yarn_tuned__lr1e-5.json
+main/fft/seed0/ruler_by_depth.json,recomputed from the predictions in outputs/sweeps/d1214_fft_yarn/ruler_test (posext.eval.ruler_depth)
+main/fft/seed0/selection.json,fdzeolla/FrozenRoPE/outputs/sweeps/d1214_fft_yarn/selection.json
+main/fft/seed0/short_context.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_fft_yarn/test_shortctx_rq4_fft_yarn_tuned__lr1e-5.json
+main/fft/seed0/train_summary.json,fdzeolla/FrozenRoPE/outputs/sweeps/d1214_fft_yarn/runs/rq4_fft_yarn_tuned__lr1e-5/train_summary.json
+main/fft/seed1/config.yaml,fdzeolla/FrozenRoPE/outputs/sweeps/d1214_fft_yarn_s1/runs/rq4_fft_yarn_tuned/config.yaml
+main/fft/seed1/passkey.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_fft_yarn_s1/test_passkey_rq4_fft_yarn_tuned.json
+main/fft/seed1/ppl.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_fft_yarn_s1/test_ppl_rq4_fft_yarn_tuned.json
+main/fft/seed1/ruler.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_fft_yarn_s1/test_ruler_rq4_fft_yarn_tuned.json
+main/fft/seed1/ruler_by_depth.json,recomputed from the predictions in outputs/sweeps/d1214_fft_yarn_s1/ruler_test (posext.eval.ruler_depth)
+main/fft/seed1/short_context.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_fft_yarn_s1/test_shortctx_rq4_fft_yarn_tuned.json
+main/fft/seed1/train_summary.json,fdzeolla/FrozenRoPE/outputs/sweeps/d1214_fft_yarn_s1/runs/rq4_fft_yarn_tuned/train_summary.json
+main/fft/seed2/config.yaml,fdzeolla/FrozenRoPE/outputs/sweeps/d1214_fft_yarn_s2/runs/rq4_fft_yarn_tuned/config.yaml
+main/fft/seed2/passkey.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_fft_yarn_s2/test_passkey_rq4_fft_yarn_tuned.json
+main/fft/seed2/ppl.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_fft_yarn_s2/test_ppl_rq4_fft_yarn_tuned.json
+main/fft/seed2/ruler.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_fft_yarn_s2/test_ruler_rq4_fft_yarn_tuned.json
+main/fft/seed2/ruler_by_depth.json,recomputed from the predictions in outputs/sweeps/d1214_fft_yarn_s2/ruler_test (posext.eval.ruler_depth)
+main/fft/seed2/train_summary.json,fdzeolla/FrozenRoPE/outputs/sweeps/d1214_fft_yarn_s2/runs/rq4_fft_yarn_tuned/train_summary.json
+main/lora_all/seed0/config.yaml,FrozenRoPE/outputs/sweeps/xp_lora_all_yarn/runs/rq4_lora_all_yarn_tuned__lr3e-4/config.yaml
+main/lora_all/seed0/passkey.json,FrozenRoPE/results/sweeps/xp_lora_all_yarn/test_passkey_rq4_lora_all_yarn_tuned__lr3e-4.json
+main/lora_all/seed0/ppl.json,FrozenRoPE/results/sweeps/xp_lora_all_yarn/test_ppl_rq4_lora_all_yarn_tuned__lr3e-4.json
+main/lora_all/seed0/ruler.json,FrozenRoPE/results/sweeps/xp_lora_all_yarn/test_ruler_rq4_lora_all_yarn_tuned__lr3e-4.json
+main/lora_all/seed0/ruler_by_depth.json,recomputed from the predictions in outputs/sweeps/xp_lora_all_yarn/ruler_test (posext.eval.ruler_depth)
+main/lora_all/seed0/selection.json,FrozenRoPE/outputs/sweeps/xp_lora_all_yarn/selection.json
+main/lora_all/seed0/train_summary.json,FrozenRoPE/outputs/sweeps/xp_lora_all_yarn/runs/rq4_lora_all_yarn_tuned__lr3e-4/train_summary.json
+main/lora_all/seed1/config.yaml,fdzeolla/FrozenRoPE/outputs/sweeps/d1214_lora_all_yarn_s1/runs/rq4_lora_all_yarn_tuned/config.yaml
+main/lora_all/seed1/passkey.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_lora_all_yarn_s1/test_passkey_rq4_lora_all_yarn_tuned.json
+main/lora_all/seed1/ppl.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_lora_all_yarn_s1/test_ppl_rq4_lora_all_yarn_tuned.json
+main/lora_all/seed1/ruler.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_lora_all_yarn_s1/test_ruler_rq4_lora_all_yarn_tuned.json
+main/lora_all/seed1/ruler_by_depth.json,recomputed from the predictions in outputs/sweeps/d1214_lora_all_yarn_s1/ruler_test (posext.eval.ruler_depth)
+main/lora_all/seed1/short_context.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_lora_all_yarn_s1/test_shortctx_rq4_lora_all_yarn_tuned.json
+main/lora_all/seed1/train_summary.json,fdzeolla/FrozenRoPE/outputs/sweeps/d1214_lora_all_yarn_s1/runs/rq4_lora_all_yarn_tuned/train_summary.json
+main/lora_all/seed2/config.yaml,fdzeolla/FrozenRoPE/outputs/sweeps/d1214_lora_all_yarn_s2/runs/rq4_lora_all_yarn_tuned/config.yaml
+main/lora_all/seed2/passkey.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_lora_all_yarn_s2/test_passkey_rq4_lora_all_yarn_tuned.json
+main/lora_all/seed2/ppl.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_lora_all_yarn_s2/test_ppl_rq4_lora_all_yarn_tuned.json
+main/lora_all/seed2/ruler.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_lora_all_yarn_s2/test_ruler_rq4_lora_all_yarn_tuned.json
+main/lora_all/seed2/ruler_by_depth.json,recomputed from the predictions in outputs/sweeps/d1214_lora_all_yarn_s2/ruler_test (posext.eval.ruler_depth)
+main/lora_all/seed2/short_context.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_lora_all_yarn_s2/test_shortctx_rq4_lora_all_yarn_tuned.json
+main/lora_all/seed2/train_summary.json,fdzeolla/FrozenRoPE/outputs/sweeps/d1214_lora_all_yarn_s2/runs/rq4_lora_all_yarn_tuned/train_summary.json
+main/lora_qk/seed0/config.yaml,FrozenRoPE/outputs/sweeps/xp_lora_qk_yarn/runs/rq4_lora_qk_yarn_tuned__lr3e-4/config.yaml
+main/lora_qk/seed0/passkey.json,FrozenRoPE/results/sweeps/xp_lora_qk_yarn/test_passkey_rq4_lora_qk_yarn_tuned__lr3e-4.json
+main/lora_qk/seed0/ppl.json,FrozenRoPE/results/sweeps/xp_lora_qk_yarn/test_ppl_rq4_lora_qk_yarn_tuned__lr3e-4.json
+main/lora_qk/seed0/ruler.json,FrozenRoPE/results/sweeps/xp_lora_qk_yarn/test_ruler_rq4_lora_qk_yarn_tuned__lr3e-4.json
+main/lora_qk/seed0/ruler_by_depth.json,recomputed from the predictions in outputs/sweeps/xp_lora_qk_yarn/ruler_test (posext.eval.ruler_depth)
+main/lora_qk/seed0/selection.json,FrozenRoPE/outputs/sweeps/xp_lora_qk_yarn/selection.json
+main/lora_qk/seed0/train_summary.json,FrozenRoPE/outputs/sweeps/xp_lora_qk_yarn/runs/rq4_lora_qk_yarn_tuned__lr3e-4/train_summary.json
+main/lora_qk/seed0/val_history.jsonl,FrozenRoPE/outputs/sweeps/xp_lora_qk_yarn/runs/rq4_lora_qk_yarn_tuned__lr3e-4/val_history.jsonl
+main/lora_qk/seed1/config.yaml,fdzeolla/FrozenRoPE/outputs/sweeps/d1214_lora_qk_yarn_s1/runs/rq4_lora_qk_yarn_tuned/config.yaml
+main/lora_qk/seed1/passkey.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_lora_qk_yarn_s1/test_passkey_rq4_lora_qk_yarn_tuned.json
+main/lora_qk/seed1/ppl.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_lora_qk_yarn_s1/test_ppl_rq4_lora_qk_yarn_tuned.json
+main/lora_qk/seed1/ruler.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_lora_qk_yarn_s1/test_ruler_rq4_lora_qk_yarn_tuned.json
+main/lora_qk/seed1/ruler_by_depth.json,recomputed from the predictions in outputs/sweeps/d1214_lora_qk_yarn_s1/ruler_test (posext.eval.ruler_depth)
+main/lora_qk/seed1/short_context.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_lora_qk_yarn_s1/test_shortctx_rq4_lora_qk_yarn_tuned.json
+main/lora_qk/seed1/train_summary.json,fdzeolla/FrozenRoPE/outputs/sweeps/d1214_lora_qk_yarn_s1/runs/rq4_lora_qk_yarn_tuned/train_summary.json
+main/lora_qk/seed1/val_history.jsonl,fdzeolla/FrozenRoPE/outputs/sweeps/d1214_lora_qk_yarn_s1/runs/rq4_lora_qk_yarn_tuned/val_history.jsonl
+main/lora_qk/seed2/config.yaml,fdzeolla/FrozenRoPE/outputs/sweeps/d1214_lora_qk_yarn_s2/runs/rq4_lora_qk_yarn_tuned/config.yaml
+main/lora_qk/seed2/passkey.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_lora_qk_yarn_s2/test_passkey_rq4_lora_qk_yarn_tuned.json
+main/lora_qk/seed2/ppl.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_lora_qk_yarn_s2/test_ppl_rq4_lora_qk_yarn_tuned.json
+main/lora_qk/seed2/ruler.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_lora_qk_yarn_s2/test_ruler_rq4_lora_qk_yarn_tuned.json
+main/lora_qk/seed2/ruler_by_depth.json,recomputed from the predictions in outputs/sweeps/d1214_lora_qk_yarn_s2/ruler_test (posext.eval.ruler_depth)
+main/lora_qk/seed2/short_context.json,fdzeolla/FrozenRoPE/results/sweeps/d1214_lora_qk_yarn_s2/test_shortctx_rq4_lora_qk_yarn_tuned.json
+main/lora_qk/seed2/train_summary.json,fdzeolla/FrozenRoPE/outputs/sweeps/d1214_lora_qk_yarn_s2/runs/rq4_lora_qk_yarn_tuned/train_summary.json
+main/lora_qk/seed2/val_history.jsonl,fdzeolla/FrozenRoPE/outputs/sweeps/d1214_lora_qk_yarn_s2/runs/rq4_lora_qk_yarn_tuned/val_history.jsonl
+main/yarn_tuned/passkey.json,FrozenRoPE/results/sweeps/xp_base_yarn_tuned/test_passkey_rq1_yarn_tuned.json
+main/yarn_tuned/ppl.json,FrozenRoPE/results/sweeps/xp_base_yarn_tuned/test_ppl_rq1_yarn_tuned.json
+main/yarn_tuned/ruler.json,FrozenRoPE/results/sweeps/xp_base_yarn_tuned/test_ruler_rq1_yarn_tuned.json
+main/yarn_tuned/ruler_by_depth.json,recomputed from the predictions in outputs/sweeps/xp_base_yarn_tuned/ruler_test (posext.eval.ruler_depth)
+main/yarn_tuned/short_context.json,FrozenRoPE/results/sweeps/rq1_yarn_tuned/test_shortctx_rq1_yarn_tuned.json
+reset_layers_8_13/seed0/passkey.json,fdzeolla/FrozenRoPE/results/sweeps/d1216_reset_s0/test_passkey_rq4_pos_only_temp_head_yarn__lr3e-3__reset_a_L8_13.json
+reset_layers_8_13/seed0/ppl.json,fdzeolla/FrozenRoPE/results/sweeps/d1216_reset_s0/test_ppl_rq4_pos_only_temp_head_yarn__lr3e-3__reset_a_L8_13.json
+reset_layers_8_13/seed0/ruler.json,fdzeolla/FrozenRoPE/results/sweeps/d1216_reset_s0/test_ruler_rq4_pos_only_temp_head_yarn__lr3e-3__reset_a_L8_13.json
+reset_layers_8_13/seed1/passkey.json,fdzeolla/FrozenRoPE/results/sweeps/d1216_reset_s1/test_passkey_rq4_pos_only_temp_head_yarn__reset_a_L8_13.json
+reset_layers_8_13/seed1/ppl.json,fdzeolla/FrozenRoPE/results/sweeps/d1216_reset_s1/test_ppl_rq4_pos_only_temp_head_yarn__reset_a_L8_13.json
+reset_layers_8_13/seed1/ruler.json,fdzeolla/FrozenRoPE/results/sweeps/d1216_reset_s1/test_ruler_rq4_pos_only_temp_head_yarn__reset_a_L8_13.json
+reset_layers_8_13/seed2/passkey.json,fdzeolla/FrozenRoPE/results/sweeps/d1216_reset_s2/test_passkey_rq4_pos_only_temp_head_yarn__reset_a_L8_13.json
+reset_layers_8_13/seed2/ppl.json,fdzeolla/FrozenRoPE/results/sweeps/d1216_reset_s2/test_ppl_rq4_pos_only_temp_head_yarn__reset_a_L8_13.json
+reset_layers_8_13/seed2/ruler.json,fdzeolla/FrozenRoPE/results/sweeps/d1216_reset_s2/test_ruler_rq4_pos_only_temp_head_yarn__reset_a_L8_13.json
+longlora/seed0/passkey.json,git branch feat/rq4-longlora: results/sweeps/rq4_longlora_yarn/test_passkey_rq4_longlora_yarn_tuned__lr3e-4.json
+longlora/seed0/ppl.json,git branch feat/rq4-longlora: results/sweeps/rq4_longlora_yarn/test_ppl_rq4_longlora_yarn_tuned__lr3e-4.json

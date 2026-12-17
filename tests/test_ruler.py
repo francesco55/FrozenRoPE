@@ -551,7 +551,7 @@ def test_model_fingerprint(tmp_path: Path) -> None:
 
 
 def test_model_fingerprint_hashes_rq4_weights(tmp_path: Path) -> None:
-    """LoRA / full fine-tuning runs: the extra weight files are hashed too (handoff item 3), so
+    """LoRA / full fine-tuning runs: the extra weight files are hashed too, so
     a retrained LoRA or full-FT run never reuses RULER predictions of its previous weights.
     Positional-only runs keep exactly the old fingerprint (no new keys)."""
     from posext.models.build import CONFIG_FILE, WEIGHTS_FILE, save_positional

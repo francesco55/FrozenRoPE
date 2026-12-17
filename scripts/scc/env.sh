@@ -6,11 +6,14 @@
 # Override with POSEXT_STUDENT_ROOT / POSEXT_ROOT if your layout differs (pass them to qsub
 # with -v: SGE does not forward your shell environment).
 #
-# Shared team folder (POSEXT_SHARED_ROOT, Documentation/handoff.md section 3): when set, or
+# Shared team folder (POSEXT_SHARED_ROOT): when set, or
 # automatically when this checkout lives in /projectnb/cs599b1/projects/FrozenRoPE/, the code
 # (FrozenRoPE/), data (posext_data/), RULER/, nltk_data/, uv_python/ and, if it exists, hf_home/
 # come from there; caches, wandb and tmp stay per person (POSEXT_STUDENT_ROOT).
 #   POSEXT_SHARED_ROOT=/projectnb/cs599b1/projects/FrozenRoPE   (or "" to force the student layout)
+# Access there (default ACLs): fdzeolla, adithyad, nnandini read/write; class group cs599b1 read-only. rsync -a, mv and
+# mode-600 files lose it; the owner of the files restores it with
+#   find <dir> -user $USER -exec setfacl -m u:fdzeolla:rwX,u:nnandini:rwX,u:adithyad:rwX,g:cs599b1:rX {} +
 #
 # Layout under projectnb (POSEXT_STUDENT_ROOT, or POSEXT_SHARED_ROOT where noted):
 #   FrozenRoPE/          code + .venv

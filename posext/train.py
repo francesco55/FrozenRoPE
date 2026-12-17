@@ -290,7 +290,8 @@ def master_dtype(cfg: ExperimentConfig) -> torch.dtype:
 
     `train.full_ft` keeps float32 master weights: AdamW steps of ~lr are rounded away on bf16
     weights with |w| > lr * 2^8 (at lr 3e-5 only ~20% of linear weights ever moved in the first
-    FFT runs). Other runs load in `cfg.dtype`; their trainable params (posext, LoRA) are fp32 anyway.
+    FFT runs). Other runs load in `cfg.dtype`: posext stays fp32, but LoRA adapters take the model's dtype, so
+    the report's LoRA runs trained bf16 adapters (their small weights lose far less of each step).
     Fix ported from feat/rq4-full-ft.
     """
     return torch.float32 if cfg.train.full_ft else DTYPES[cfg.dtype]
@@ -366,7 +367,7 @@ def cost_summary(
     start_step: int,
     gpu_name: str | None,
 ) -> dict[str, Any]:
-    """Training cost, for the efficiency table and the scaling figure (Documentation/handoff.md).
+    """Training cost, for the efficiency table and the scaling figure.
 
     - `train_seconds` / `gpu_hours`: optimizer-step time over every resume, validation rounds and
       model loading excluded. Steps redone after a resume count once (work lost to a killed job

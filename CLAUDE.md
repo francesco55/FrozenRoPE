@@ -13,27 +13,23 @@ RQ1: learned frequency scales (+ per-head temperature) at three granularities.
 RQ2: same parameters learned from 4k sequences only, using PoSE position skipping.
 **(RQ2 was cut, `Documentation/next_steps_plan.md`; its code and tests stay. RQ2 notes below are historical.)**
 RQ3: DaRoPE-style learned slow-band coordinates retrofitted onto the frozen model.
-RQ4 (stretch): add LoRA on W_Q/W_K, then full fine-tuning, to locate the remaining gap.
+RQ4: add LoRA on W_Q/W_K, then full fine-tuning, to locate the remaining gap.
 
 Team of 3. Compute: Boston University SCC (SGE scheduler, A100/L40S-class GPUs).
 
-## Current phase (2026-12-14)
+## Current phase (2026-12-17)
 
-Skeleton done; experiments running on SCC. Current plan and open items:
-`Documentation/next_steps_plan.md`. The original skeleton steps (all done):
+All experiments are finished and the final report (`report/final/`) is written. What is left is repo cleanup
+and merging branches. `Documentation/next_steps_plan.md` is the record of the last experiment rounds.
 
-1. Package layout and `requirements.txt` with **pinned** versions (especially `transformers`;
-   see "Proposed choices" for the suggested version).
-2. Patched OLMo-2 model file supporting every positional mode below.
-3. `tests/test_identity.py` — must pass before anything else is merged (see Testing).
-4. Utilities to freeze the backbone and count trainable parameters.
-5. PG-19 data pipeline (long chunks) and PoSE position-ID generator.
-6. Training script for positional-only training, driven by YAML configs.
-7. Evaluation: perplexity at 4k/8k/16k and synthetic passkey retrieval. Stubs/wrappers for RULER and `lm-evaluation-harness`.
-8. YaRN grid-search script (evaluation only, no training).
-9. SCC job-script templates and a README with setup and run instructions.
-
-RQ4 (LoRA, full fine-tuning) is implemented (step 9 notes).
+- **Report names:** AdaRoPE = `learned_freq_temp`, per head, AdaScale, started at tuned YaRN
+  (`configs/rq4/pos_only_temp_head_yarn.yaml` + `${TUNED_INIT}` in `queue_experiment_plan.sh`, lr 3e-3). DaRoPE = `darope_temp`
+  started at tuned YaRN (`configs/rq3/darope_temp_yarn.yaml`, lr 3e-5). LoRA Q/K, LoRA and full fine-tuning keep tuned YaRN fixed.
+- **Frequency-only / temperature-only controls** have no config of their own: they are the AdaRoPE config with the other half's
+  gradient clipped to 0 (`train.clip_temp=0` / `train.clip_freq=0`).
+- **Results:** `results/paper/` holds only the runs the report uses (`TABLES.md`, `sources.csv`), built and checked by
+  `scripts/analysis/paper_results.py` (`--check`). Everything else is on SCC. New pipeline runs write to
+  `results/sweeps/` (gitignored). **Never delete anything on SCC.**
 
 ## Status and implementation notes
 
@@ -41,8 +37,8 @@ Update this list as steps land.
 
 - [x] 1. uv env (Python 3.11): `pyproject.toml`, `uv.lock`, `requirements.txt` exported via
   `uv export`. Pin verified on the real checkpoint: `uv run python scripts/check_env.py`.
-- [x] 2. `posext/models/olmo2_posext.py` + `positional.py`, all six modes.
-- [x] 3. Tests: `uv run pytest` (492 tests collected, 12 opt-in skips, CPU, ~8 s).
+- [x] 2. `posext/models/olmo2_posext.py` + `positional.py`, all seven modes.
+- [x] 3. Tests: `uv run pytest` (521 tests collected, 12 opt-in skips, CPU).
   - `tests/test_identity.py`: identity for every mode (default/contiguous/gapped positions,
     lengths 1..L, beyond L, SDPA, KV-cache generation, from_pretrained).
   - `tests/test_positional.py`: slow-band mask, yarn/pi vs stock, config guards, shapes at
@@ -66,7 +62,7 @@ Update this list as steps land.
   `long` / `pose` regimes; always passes labels and an all-ones attention mask). Tests:
   `tests/test_data.py` (offline fakes) + opt-in real data: `POSEXT_NETWORK=1 uv run pytest -m network`.
 - [x] 6. `posext/train.py` + `posext/config.py` + `posext/loss.py` (chunked CE) +
-  `posext/export.py` + `configs/rq1/*.yaml` + `configs/smoke.yaml`. Resume via
+  `configs/rq1/*.yaml` + `configs/smoke.yaml`. Resume via
   `train_state.pt`; per-group grad clip for freq vs temperature.
 - [x] 7. `posext/eval/ppl.py`, `passkey.py`, `shortctx.py` (lm-eval), `ruler.py`
   (`setup` / `prepare` / `run` / `score`; RULER's data + scoring, our inference; see notes).
@@ -78,7 +74,7 @@ Update this list as steps land.
     `max_length` 4096. Pipeline: `pipeline.sh shortctx <sweeps>` (one job per sweep, selected
     variant, datasets fetched on the login node, jobs offline) -> `test_shortctx_<v>.json`.
     A forgetting check (mainly RQ4), not context extension. Tests: `test_shortctx.py`, `test_pipeline.py`.
-  - RULER speedups (2026-12-02, opt-in, README "Faster RULER"): `--max-batch-tokens` (left-padded,
+  - RULER speedups (2026-12-02, opt-in): `--max-batch-tokens` (left-padded,
     length-sorted batches; `greedy_generate_batch` switches AdaScale to `positions` during the
     call, because `cache_position` counts pads; exact vs batch 1 in fp32 for every mode, tested).
     bf16 check done (next bullet): accurate but not faster, so off. `--max-new-tokens` is a protocol change (team decision; 64
@@ -90,21 +86,21 @@ Update this list as steps land.
     string-reproducible even at batch 1 (~57-61% identical predictions between runs): compare
     RULER runs by score, never by exact predictions. Fingerprint hashes every top-level
     `*.safetensors` of a run (RQ4 LoRA / full-FT weights), positional-only fingerprints unchanged.
-  - Handoff (2026-12-02, `Documentation/handoff.md`): pipeline `--ruler-val` (RULER validation,
+  - Pipeline additions (2026-12-02): `--ruler-val` (RULER validation,
     2,400 samples, per variant in the variant job) + `--metric ruler` (val RULER avg @16k),
     `--test-ppl-max-sequences`; `train_summary.json` `cost` block (GPU-hours over resumes,
     steady s/step, tokens, mode, trainable params, GPU); `env.sh` `POSEXT_SHARED_ROOT` (auto in
     `projects/FrozenRoPE/`), `.qsub` default root = submitting checkout;
-    `scripts/scc/queue_experiment_plan.sh` (all arms, arm list left to the implementer);
+    `scripts/scc/queue_experiment_plan.sh` (all arms);
     `posext/tradeoff.py` (retrieval vs trainable params / GPU-hours table + plot). Tests:
     `test_pipeline.py`, `test_train.py`, `test_ruler.py`, `test_tradeoff.py`.
-  - RULER depth analysis (2026-12-03, `posext/eval/ruler_depth.py`, README "RULER by depth"):
+  - RULER depth analysis (2026-12-03, `posext/eval/ruler_depth.py`):
     accuracy by gold-needle depth (Wilson CIs) + wrong-answer kinds (distractor copy with source
     depth / needle offset vs a uniform-random-distractor baseline, query/needle key repeats,
     hallucinated, no value). Single-answer NIAH tasks only; depth in tokens within the context
     (agrees with RULER's `token_position_answer` within 0.5 pts). Written by `ruler_merge` as
     `test_ruler_depth_<v>.json`; backfill `pipeline ruler_depth <sweeps>`. Tests: `test_ruler_depth.py`.
-  - Passkey depth analysis (2026-12-03, `posext/eval/passkey_depth.py`, README "Passkey by depth"):
+  - Passkey depth analysis (2026-12-03, `posext/eval/passkey_depth.py`):
     from saved `test_passkey_*.json` details, accuracy by length x depth (Wilson CIs), share of wrong
     answers per cell, and wrong-answer kinds (near miss: dropped/added/substituted digit or key
     fragment; other number; filler incl. broken filler; other text). All-correct models are skipped.
@@ -209,16 +205,21 @@ Notes for the remaining steps:
 posext/
   models/olmo2_posext.py      # copy of transformers' modeling_olmo2.py + our changes
   models/positional.py        # learned-frequency, temperature, DaRoPE modules
-  models/build.py             # load pretrained weights, set mode, freeze backbone
-  data/pg19.py                # tokenize + chunk PG-19 into fixed-length sequences
-  data/pose.py                # PoSE position-ID skipping
-  train.py                    # trains only positional params; config-driven
-  eval/ppl.py  eval/passkey.py  eval/ruler.py  eval/shortctx.py
+  models/build.py             # load pretrained weights, set mode, freeze backbone, save / load runs
+  data/                       # pg19.py (chunks), collate.py, pose.py (PoSE, unused since RQ2 was cut)
+  config.py  loss.py  train.py  # YAML config, chunked CE, training (positional, LoRA, full FT)
+  rq4.py                      # LoRA
+  pipeline.py                 # SCC sweeps: train -> select -> test -> RULER -> merge
+  eval/                       # ppl, passkey, ruler, shortctx; passkey_depth, ruler_depth
   baselines/yarn_grid.py      # grid search over YaRN settings on a validation split
-configs/                      # one YAML per experiment
-scripts/scc/                  # qsub templates
+  tradeoff.py  plot_training.py  plot_positional.py  # tables and plots
+configs/                      # one YAML per experiment (rq1, rq3, rq4, baselines; archive/ = old follow-up runs)
+scripts/scc/                  # pipeline.sh, queue_experiment_plan.sh, qsub templates
+scripts/analysis/             # paper_results.py, training_dynamics.py
+results/paper/                # the report's results
+report/                       # midway/ and final/ LaTeX
 tests/
-Documentation/                # proposal PDF; papers/ holds reference papers
+Documentation/                # proposal, guides, analyses; papers/ holds reference papers
 ```
 
 ## Model facts (verify against the loaded config at runtime; assert them in code)
@@ -320,7 +321,10 @@ positions up to 16k stay distinct and the model equals stock RoPE at init up to 
 ("clamp + content"). For `darope_temp`, `init_from_yarn` sets only the temperature (YaRN's f²);
 the coordinate stays at its DaRoPE init. `train.steps: 0` saves the initial parameters, so
 untrained DaRoPE runs through the normal pipeline (`configs/rq3/darope_init.yaml`).
-RQ3 arms (2026-12-14, team decision): **4L is the main setting.** On a frozen backbone the
+**Final RQ3 result (2026-12-16): the report uses `darope_temp_yarn`** (`prior_length` 4L, `fast_bands: yarn`, f² temperature; lr 3e-5,
+3 seeds). Test RULER@16k 42.0 ± 0.8 (tuned YaRN 23.9, AdaRoPE 57.0), PPL@16k 13.1, passkey@16k 92%. The variants below failed
+and are in the report's appendix only. How we got there:
+RQ3 arms (2026-12-14): 4L was first the main setting. On a frozen backbone the
 native-L coordinate barely trains past 4k (dc/d(w·x̃) ≈ 0.04 there vs ~1000 mid-window at α = 1),
 so it reduces to a clamp. Swept over lr 3e-4/1e-3/3e-3: `darope_4L` and `darope_temp_4L` (f² init).
 Alternatives (not ablations) at darope_temp_4L's selected lr only (`DAROPE_TEMP_LR` in
@@ -339,7 +343,7 @@ None, so earlier runs still load.
 `stock`): the PI-prior arms start with a 4x frequency jump at band 31/32 (val PPL@4k 153-186 untrained),
 which a frozen model cannot absorb and training only partly repairs. `yarn` uses YaRN's ramp (`pos.yarn`) on
 the fast bands, so `darope_temp_yarn` equals tuned YaRN at init (PPL@4k 17.2; baseline = `yarn_tuned`).
-Code requires YaRN to scale every slow band by L/P. Swept lr 3e-5/1e-4/3e-4.
+Code requires YaRN to scale every slow band by L/P. Swept lr 1e-5/3e-5/1e-4/3e-4.
 
 ## Freezing
 
@@ -367,9 +371,8 @@ count at startup and store it with results.
   number of sequences, optimizer (AdamW on positional params only, no weight decay,
   separate gradient clipping), lr, steps, seed, output dir.
 - Positional parameters can be finicky: keep them in float32 even if the model runs in bf16.
-- Save only the positional parameters plus the config, not the full model.
-- Also support exporting a full model directory with custom code (`auto_map` +
-  `trust_remote_code`) so RULER and `lm-evaluation-harness` can load it by path.
+- Save only the positional parameters plus the config, not the full model (LoRA runs add the adapters, full FT the fp32 weights).
+- LoRA adapters take the model's dtype, so they train in bf16 (the report's LoRA runs did), unlike the positional parameters.
 
 ## Evaluation
 
@@ -380,7 +383,7 @@ count at startup and store it with results.
 - `eval/ruler.py`: NVIDIA RULER (Hsieh et al., 2024) at 4k/8k/16k. Default tasks: the 8
   needle-in-a-haystack variants (team decision 2026-11-11); variable tracking (`vt`) and the
   other RULER tasks are available via `--tasks`.
-- `eval/shortctx.py`: HellaSwag, ARC-Easy, PIQA via `lm-evaluation-harness`.
+- `eval/shortctx.py`: MMLU, HellaSwag, ARC-Easy, PIQA via `lm-evaluation-harness`.
 - RQ3 extra probe: key–value recall with many competing pairs (not implemented; dropped).
 - All results are written as JSON keyed by config name and seed.
 

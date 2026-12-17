@@ -1,351 +1,257 @@
-# FrozenRoPE
+# Parameter-Efficient Context Extension
 
-How Much of Context Extension Is Positional? Learning RoPE Parameters on a Frozen Language Model.
+Code and results for our CS599 final paper. We extend [OLMo-2-0425-1B](https://huggingface.co/allenai/OLMo-2-0425-1B)
+from 4k to 16k tokens and ask how many parameters, and which ones, need to be trained. The smallest method, AdaRoPE, freezes
+every pretrained weight and trains 17 thousand parameters inside the rotary position embedding (RoPE).
 
-Extend **OLMo-2-0425-1B** from 4k to 16k by training only RoPE parameters on a frozen backbone, and compare against PI / YaRN.
+| Method | Trained parameters | RULER at 16k (%) | Perplexity at 16k | Passkey at 16k (%) |
+|---|---|---|---|---|
+| Base model | 0 | 0.0 | 425.2 | 0 |
+| YaRN, tuned | 0 | 23.9 | 17.3 | 77 |
+| **AdaRoPE** | 16.9K | 57.0 | 12.4 | 2 |
+| DaRoPE | 525K | 42.0 | 13.1 | 92 |
+| LoRA Q/K | 1.05M | 60.3 | 12.2 | 99 |
+| LoRA | 6.03M | 62.6 | 12.1 | 100 |
+| Full fine-tuning | 1.48B | 59.9 | 12.2 | 99 |
 
-Engineering rules and status: [`CLAUDE.md`](CLAUDE.md). Current plan: [`Documentation/next_steps_plan.md`](Documentation/next_steps_plan.md).
-Old status notes and superseded docs: `Documentation/archive/`, or marked *Outdated* at the top.
+Trained methods are averaged over three seeds. All tables: [`results/paper/TABLES.md`](results/paper/TABLES.md).
+
+**Contents:** [Setup](#setup) · [Data](#data) · [Repository map](#repository-map) · [Replicate one run](#replicate-one-run) ·
+[Replicate the paper](#replicate-the-paper) · [BU SCC](#running-on-the-bu-scc)
 
 ## Setup
 
-```bash
-uv sync --all-extras          # Python 3.11 + pinned deps
-uv run pytest                 # CPU suite (~seconds)
-uv run python scripts/check_env.py   # optional: real checkpoint pin check
-```
-
-On SCC, **never install into `$HOME`** (≈10 GB quota). Source the env file so venv,
-uv cache, HF weights, and PG-19 all live under projectnb. Since 2026-12-14 each teammate runs
-from their own checkout in the shared project, `/projectnb/cs599b1/projects/FrozenRoPE/$USER/FrozenRoPE`
-(see "Shared folder" below); caches stay in `/projectnb/cs599b1/students/$USER`
-(override with `POSEXT_STUDENT_ROOT` / `POSEXT_ROOT`, passed to `qsub` with `-v`).
+You need [uv](https://docs.astral.sh/uv/) and git. uv installs Python 3.11 and the pinned packages.
 
 ```bash
-cd /projectnb/cs599b1/projects/FrozenRoPE/$USER/FrozenRoPE
-source scripts/scc/env.sh          # redirects every cache off $HOME
-bash scripts/scc/setup.sh          # uv sync into projectnb .venv
-TMPDIR=/tmp uv run pytest          # tests on SCC: env.sh puts TMPDIR on projectnb (NFS), where
-                                   # 6 save/reload tests fail to delete their temp dirs
+git clone https://github.com/francesco55/FrozenRoPE.git
+cd FrozenRoPE
+uv sync --all-extras
+uv run pytest                         # CPU, under a minute; a few tests are opt-in and skipped
 ```
 
-## RQ1 at a glance
+To check the real model as well (downloads about 6 GB):
 
-| Config | Train? | What |
+```bash
+uv run python scripts/check_env.py                                                     # loads OLMo-2 and generates text
+uv run python -m posext.train --config configs/smoke.yaml --device cpu --no-wandb      # 2 training steps on short text
+```
+
+**Hardware.** The tests and the table and figure scripts run on a laptop. Training and evaluation at 16k tokens need an NVIDIA GPU
+with bf16 support: our jobs request at least 40 GB of memory, or 48 GB for full fine-tuning.
+
+## Data
+
+| Data | Used for | How to get it |
 |---|---|---|
-| `configs/rq1/none.yaml` | no | stock RoPE |
-| `configs/rq1/pi.yaml` | no | Position Interpolation |
-| `configs/rq1/yarn_default.yaml` | no | YaRN paper defaults |
-| `configs/rq1/yarn_tuned.yaml` | no | best from YaRN grid |
-| `configs/rq1/learned_freq_{shared,layer,head}.yaml` | yes | learned `a` |
-| `configs/rq1/learned_freq_temp_*.yaml` | yes | learned `a` + AdaScale temp |
-
-RQ3 (DaRoPE): `configs/rq3/` (`darope_4L`, `darope_temp_4L`: 4L coordinate, cannot interpolate;
-`darope_pi`, `darope_temp_pi`: coordinate bounded at 4k with a 16k prior, PI on slow bands at init;
-`darope_temp_native` alternative; `darope_init`, `darope_pi_init` untrained). RQ4: `configs/rq4/` (positional only,
-LoRA Q/K, LoRA all-linear, full FT). **Full FT trains fp32 master weights since 2026-12-14; full-FT
-runs from before then (bf16 weights) are invalid** and refuse to load (set `POSEXT_ALLOW_INVALID_FFT=1` to load one anyway). RQ2 (PoSE) was cut (`Documentation/next_steps_plan.md`);
-its code stays. Old RQ1 follow-up configs: `configs/archive/rq1_followup/`.
-
-### Local vs SCC
-
-- **Local (e.g. Mac M4 16 GB):** use `configs/smoke.yaml` and short eval lengths only. Full 16k training/eval will OOM or be impractically slow without a datacenter GPU.
-- **SCC (A100 / L40S):** all real RQ1 runs -- YaRN grid, 16k training, PPL / passkey / RULER / short-context.
-
-### Smoke (local)
+| OLMo-2-0425-1B | the model | downloads on first use |
+| PG-19 (`emozilla/pg19`) | training, perplexity | downloads on first use |
+| Passkey prompts | passkey accuracy | generated on the fly from a seed |
+| RULER, 8 needle-in-a-haystack tasks | retrieval accuracy | the commands below |
+| MMLU, HellaSwag, ARC-Easy, PIQA | short-context accuracy | download on first use |
 
 ```bash
-uv run python -m posext.train --config configs/smoke.yaml --device cpu --no-wandb
+uv run python -m posext.eval.ruler setup                        # needs internet: RULER code, essays, tokenizer
+uv run python -m posext.eval.ruler prepare --split validation   # 100 prompts per task and length
+uv run python -m posext.eval.ruler prepare --split test         # 500 prompts per task and length; about an hour on CPU
 ```
 
-### SCC training
+Prepared data goes to `data_cache/` (set `POSEXT_DATA_CACHE` to move it). Models and datasets go to the usual Hugging Face cache
+(`HF_HOME`).
 
-```bash
-mkdir -p logs
-qsub -v CONFIG=configs/rq1/learned_freq_head.yaml scripts/scc/train.qsub
+## Repository map
+
+```
+posext/                  the Python package
+  models/                OLMo-2 with our rotary changes (olmo2_posext.py), the learned
+                         positional parameters (positional.py), loading and saving (build.py)
+  data/                  PG-19 chunks and training batches
+  train.py, config.py    training, and the YAML config it reads
+  rq4.py, longlora.py    LoRA and LongLoRA
+  eval/                  ppl, passkey, ruler, shortctx; error analysis by needle depth
+                         (ruler_depth, passkey_depth); per-head attention (head_attention, head_sets)
+  baselines/             YaRN grid search
+  pipeline.py            train -> validate -> select -> test, as cluster jobs
+configs/                 one YAML per experiment
+  rq1/                   training-free baselines; learned frequencies and temperature
+  rq3/                   DaRoPE
+  rq4/                   AdaRoPE, LoRA, LongLoRA, full fine-tuning
+  archive/               early runs, kept for the record
+results/paper/           every result in the paper, with the exact config of each trained run
+scripts/analysis/        rebuilds the paper's tables; plots
+scripts/scc/             job scripts for the BU cluster
+report/final/            LaTeX source of the paper
+tests/                   CPU tests
+Documentation/           proposal, reference papers, analysis notes
 ```
 
-The `.qsub` scripts are ready to use (project `cs599b1`, no GPU-type pin). Real experiments go through the pipeline below; these are for one-off jobs.
+Good places to start reading: [`Documentation/positional_parameters.md`](Documentation/positional_parameters.md) explains the
+learned parameters, and [`results/README.md`](results/README.md) describes the result files. [`CLAUDE.md`](CLAUDE.md) records the
+engineering decisions in detail.
 
-### YaRN grid (validation) -> fill `yarn_tuned.yaml`
+**Names.** The code uses some older names for the paper's methods:
 
-```bash
-qsub scripts/scc/yarn_grid.qsub
-# then copy outputs/yarn_grid/best.json yarn.* fields into configs/rq1/yarn_tuned.yaml
-```
-
-### Evaluation
-
-```bash
-# Trained run
-uv run python -m posext.eval.ppl --run outputs/rq1_learned_freq_head --split test --out results/ppl.json
-uv run python -m posext.eval.passkey --run outputs/rq1_learned_freq_head --seed 1 --out results/passkey.json
-
-# Training-free baseline
-uv run python -m posext.eval.ppl --pos-mode yarn --factor 4 --split test
-uv run python -m posext.eval.passkey --pos-mode yarn --factor 4 --seed 1
-
-# Short-context retention: MMLU 5-shot (cloze form) + HellaSwag / ARC-E / PIQA 0-shot, at 4k
-# (needs --extra eval; LoRA runs also --extra lora). Same model flags as ppl/passkey, no export.
-uv run python -m posext.eval.shortctx --download-only        # fetch datasets (login node)
-uv run python -m posext.eval.shortctx --pos-mode none --out results/shortctx_none.json
-uv run python -m posext.eval.shortctx --run outputs/rq1_learned_freq_head --tasks mmlu_continuation:5 --out ...
-```
-
-MMLU is a forgetting check, not context extension (prompts ~1k tokens). It uses
-`mmlu_continuation` (OLMo 2's cloze form for small models; the A/B/C/D letter form is near chance
-at 1B) and reports `acc_norm` (length-normalized, OLMES) with `acc` kept; group scores are
-size-weighted over the 57 subjects. Re-running with the same `--out` adds only missing tasks.
-
-### RULER (8 needle-in-a-haystack tasks at 4k / 8k / 16k)
-
-RULER's own scripts generate the data and its metric scores the answers; inference runs
-through our loaders, so trained runs and training-free modes work the same way. Validation
-uses 100 samples per task per length (seed 1234), test uses 500 (seed 42).
-
-```bash
-# Local
-uv run python -m posext.eval.ruler setup                        # internet: RULER + essays + nltk
-uv run python -m posext.eval.ruler prepare --split validation   # CPU, ~1 min per length
-uv run python -m posext.eval.ruler run --run outputs/rq1_learned_freq_head --split validation
-uv run python -m posext.eval.ruler run --pos-mode yarn --factor 4 --split validation
-uv run python -m posext.eval.ruler score --pred-dir outputs/ruler/<tag>/validation
-
-# SCC: setup on a login node (needs internet), generation and inference as batch jobs
-bash scripts/scc/ruler_setup.sh
-qsub -v SPLIT=validation scripts/scc/ruler_prepare.qsub
-qsub -v RUN_DIR=outputs/rq1_learned_freq_head,SPLIT=validation scripts/scc/ruler.qsub
-qsub -v POS_MODE=none,SPLIT=validation scripts/scc/ruler.qsub
-```
-
-Results: `results/ruler_<tag>_<split>.json` (score per task and length, averages over tasks,
-`complete` flag); per-sample predictions in `outputs/ruler/<tag>/<split>/`. `run` resumes
-where it stopped, so a job that hits its wall time can be resubmitted unchanged. Use
-`--max-samples N` for a quick check and `--tasks vt,...` for other RULER tasks.
-
-**RULER by depth (`posext/eval/ruler_depth.py`, CPU, no model).** Two distributions from saved
-predictions, for the single-answer NIAH tasks (`niah_single_*`, `niah_multikey_*`):
-1. accuracy by depth of the correct needle (10 bins, Wilson 95% intervals);
-2. what each wrong answer is: `distractor` (another needle's value; source depth, needle-order
-   offset), `query_key` / `needle_key` (repeats a key; multikey_3 has UUID keys),
-   `other_context`, `hallucinated` (right shape, not in the prompt), `no_value`. Distractor copies
-   are binned by source depth next to the bins expected if the model picked a distractor
-   uniformly at random (`source_uniform_expected`).
-
-Depth = first token of the needle / context length in tokens (RULER's preamble and question
-excluded); it matches RULER's own `token_position_answer` within 0.5 points. Predictions are joined
-to the data on `index` and must carry the data file's sha256.
-
-```bash
-uv run python -m posext.eval.ruler_depth analyze --pred-dir outputs/sweeps/<s>/ruler_test/<setting> \
-    --out results/sweeps/<s>/test_ruler_depth_<setting>.json [--samples-out <per-sample>.jsonl]
-uv run python -m posext.eval.ruler_depth compare results/sweeps/*/test_ruler_depth_*.json --length 16384
-uv run --with matplotlib python -m posext.eval.ruler_depth plot results/sweeps/*/test_ruler_depth_*.json --out depth.png
-uv run python -m posext.pipeline ruler_depth outputs/sweeps/*     # backfill finished sweeps
-```
-The pipeline's `ruler_merge` stage writes `test_ruler_depth_<setting>.json` automatically, and
-`pipeline status` shows it. ~50 s per model and length on one CPU (tokenizing the prompts).
-
-**Passkey by depth (`posext/eval/passkey_depth.py`, CPU, no model).** From the per-prompt details
-in `test_passkey_*.json`: accuracy by length x depth (Wilson 95% intervals), where the wrong answers
-fall, and what they are (`near_miss` = the key with a digit dropped/added/changed or a 2+-digit
-fragment of it, `other_number`, `filler` = repeated haystack text, `other_text`). Models with no
-wrong answers are listed but not analysed.
-
-```bash
-uv run python -m posext.eval.passkey_depth analyze results/sweeps/*/test_passkey_*.json --out-dir results/depth/passkey
-```
-
-**Faster RULER (opt-in).** Cost is decoding, not prefill: 128 greedy tokens per sample at
-batch size 1, and 67% of answers run to the cap. Measured on the 16 cached test runs, at
-batch size 1 one model's test split takes ~5.5 GPU-h.
-
-- `--max-batch-tokens N` (pipeline: `--ruler-max-batch-tokens N`): length-sorted, left-padded
-  batches of at most N prompt + new tokens (65536 = 4 x 16k / 8 x 8k / 16 x 4k; halves the
-  batch on OOM). Positions come from the attention mask, and AdaScale reads them instead of
-  token indices (identical without padding). The tokens are exactly batch-1's in fp32 for
-  every mode (tests). **Checked in bf16 on SCC (2026-12-02, jobs 9074796/97): same scores, no
-  speedup** (1,200 samples: 1,260 s at batch 1, 1,237 s at 65536; at 16k a batched sample is
-  slower), so it stays off. Two batch-1 runs of the same model share only ~57-61% identical
-  predictions in bf16 (scores within ~0.4 pts on 8-task averages), so compare scores, not
-  strings. To re-check another model:
-  `ruler run ... --max-batch-tokens 65536 --pred-dir outputs/ruler_batchcheck/<tag>` then
-  `ruler compare --ref outputs/sweeps/<sweep>/ruler_test/<variant> --new outputs/ruler_batchcheck/<tag>`
-  (exact-match rate and score delta per task).
-- `--max-new-tokens 64` (pipeline: `--ruler-max-new-tokens 64`): **departs from RULER's protocol;
-  team decision.** Re-scoring the cached predictions truncated to 64 tokens moves the 8-task
-  average by at most -0.6 pts (typically -0.1 to -0.2; always a loss, never a gain). Single
-  tasks move by up to -2.8. 32 tokens costs up to 18 pts on one task, and a newline stop up
-  to 20 pts (`niah_single_1`), so neither is used. The budget is recorded in the prediction
-  metadata, so files with different budgets are never mixed.
-- `--ruler-split-tasks` (pipeline): one array task per length x task (24) instead of per
-  length (3). Same GPU-hours (plus one model load each), shorter wall-clock when GPUs are free.
-- Prediction caches record a model fingerprint (hashes of `positional.safetensors` +
-  `positional_config.json` and of any other top-level `*.safetensors` of the run, i.e. RQ4's
-  LoRA / full fine-tuning weights; or base model + pos dict) and the token budget. A retrained run
-  under the same name is refused instead of silently resumed. Older files without a
-  fingerprint are accepted once with a warning.
-
-### Overnight pipeline: sweep -> select on validation -> test (one call)
-
-Run on an SCC **login node**. It queues every job at once; each waits for the ones it needs
-(`-hold_jid`), so you can submit and walk away.
-
-```bash
-bash scripts/scc/pipeline.sh configs/rq1/learned_freq_head.yaml --sweep train.lr=1e-3,1e-2,3e-2
-# grid: repeat --sweep (e.g. --sweep pos.temp.form=adascale,constant); --dry-run prints the plan only
-bash scripts/scc/pipeline.sh configs/rq1/yarn_tuned.yaml          # baselines (none/pi/yarn): same call, no training
-uv run python -m posext.pipeline status outputs/sweeps/<name>     # check progress / results
-```
-
-| # | Job | Runs | Waits for |
+| Paper | Config | Results | Name in job scripts |
 |---|---|---|---|
-| 0 | `rulervalprep` (CPU) | generate RULER **validation** data; only with `--ruler-val` and if missing | — |
-| 1 | `train` (GPU array, one task per setting) | train (skipped for baselines), then PG-19 **validation** PPL and passkey (seed 0); with `--ruler-val`, RULER **validation** (2,400 samples) | (0) |
-| 2 | `rulerprep` (CPU) | generate RULER **test** data; only submitted if missing | — |
-| 3 | `select` (CPU) | rank settings on validation, write `selection.json` | 1 |
-| 4 | `test` (GPU) | PG-19 **test** PPL + passkey (seed 1), winner only | 3 |
-| 5 | `ruler` (GPU array, one task per length) | RULER **test** (8 NIAH tasks) at 4k / 8k / 16k in parallel, winner only | 3 (+ 2) |
-| 6 | `rulermerge` (CPU) | combine the lengths into one RULER result | 5 |
+| Base model | `rq1/none.yaml` | `main/base` | `base_none` |
+| YaRN, tuned | `rq1/yarn_tuned.yaml` | `main/yarn_tuned` | `base_yarn_tuned` |
+| AdaRoPE | `rq4/pos_only_temp_head_yarn.yaml` | `main/adarope` | `pos_only` |
+| DaRoPE | `rq3/darope_temp_yarn.yaml` | `main/darope` | `darope_temp_yarn` |
+| LoRA Q/K | `rq4/lora_qk_yarn_tuned.yaml` | `main/lora_qk` | `lora_qk_yarn` |
+| LoRA | `rq4/lora_all_yarn_tuned.yaml` | `main/lora_all` | `lora_all_yarn` |
+| Full fine-tuning | `rq4/fft_yarn_tuned.yaml` | `main/fft` | `fft_yarn` |
+| LongLoRA | `rq4/longlora_yarn_tuned.yaml` | `longlora` | – |
 
-- **Selection:** **val passkey at 16k** by default (`--metric passkey`). 4k / 8k passkey is near
-  100% for most runs and would dilute the score; sweeps submitted before 2026-11-30 keep
-  all-length passkey if their plan has no `passkey_length`. Alternatives: `--metric ppl` (val
-  NLL@16k), `--metric combined` (weighted z-score of NLL + passkey; `--nll-weight` /
-  `--passkey-weight`, default 0.25 / 0.75), or `--metric ruler` (RULER validation average at
-  16k; implies `--ruler-val`, which runs RULER's validation split on every setting after
-  training: `runs/<setting>/val_ruler.json`; ties go to lower NLL). The overnight experiment
-  plan (`scripts/scc/queue_experiment_plan.sh`) uses `--metric ruler`. Test data is used only
-  by the winner. Sweep hyperparameters, not seeds. `selection.json` stores NLL, passkey, and
-  RULER (when run) for every variant, so finished sweeps can be re-ranked.
-- **Validation during training** (`val:` in the learned RQ1 configs): every `val.every` = 100
-  steps and at the last step, PG-19 validation NLL at 4k and 16k (8 sequences) and validation
-  passkey at 16k (30 prompts), ~30 s per round at 16k. Each round goes to the log
-  (`val step k/N ...`), `runs/<setting>/val_history.jsonl`, W&B (`val/*`) when enabled (SCC jobs
-  pass `--no-wandb`, so there it is the log and the history file), and
-  `runs/<setting>/snapshots/step_<k>/` (positional params, kilobytes) so any step can be
-  re-evaluated later with `--run .../snapshots/step_<k>`. It does not change training (RNG is
-  restored, tested). The full validation above still runs on the final checkpoint.
-- **One epoch:** the learned RQ1 configs train on `max_sequences` = `steps` (500 distinct chunks,
-  each seen once). If you sweep `train.steps`, sweep `data.max_sequences` with it.
-  `configs/archive/rq1_followup/` are records of the earlier runs (100 chunks x 5 epochs, no `val:`).
-  (RQ2 was cut; a PoSE sweep would add `--sweep data.regime=pose --sweep data.seq_len=4096`.)
-- **Where things go:** `outputs/sweeps/<name>/` (plan, generated configs, `runs/<setting>/`,
-  `selection.json`, `logs/`); test results in `results/sweeps/<name>/test_{ppl,passkey,ruler,ruler_depth}_<setting>.json`.
-- **Safe to re-run:** the same command with the same `--name` resubmits and skips finished
-  work (training resumes, RULER resumes). A different sweep under an existing name is refused.
-  Sweeps submitted before 2026-11-30 count as different (the plan gained `selection.passkey_length`):
-  resubmit under a new `--name`; `status`, `select` and `retest` still work on the old ones.
-- **Failures:** a setting that crashes is listed as missing and selection uses the others. If
-  nothing finishes validation, `select` fails and so do 4 and 5.
-- **Baselines** (`none`, `pi`, `yarn` configs) go through the same jobs with the same eval
-  settings, loaded with `--pos-mode` flags instead of a trained run; a setting those flags
-  can't express is refused at submit time.
-- **Typical times** (one model): train + validate ~20 min; test PPL + passkey ~5 min; RULER
-  test ~3 h at 16k (2.3–2.9 s/sample), much less at 4k / 8k (answers stop early); RULER test
-  data generation ~20 min per length, once.
-- **More test prompts later:** `bash scripts/scc/pipeline.sh retest outputs/sweeps/* --passkey-n-per-cell 50`
-- **Short-context retention (MMLU etc.):** `bash scripts/scc/pipeline.sh shortctx outputs/sweeps/<a> outputs/sweeps/<b>`
-  (one GPU job per sweep on its selected variant, waits for `select`; fetches the datasets on the
-  login node first, jobs run offline; `--tasks mmlu_continuation:5` for MMLU only). Result:
-  `results/sweeps/<name>/test_shortctx_<variant>.json`, shown by `status`.
-  Sweeps of another checkout (e.g. the shared one's `xp_*`) can be passed by path: their relative
-  plan paths resolve against that checkout, and the result is written there, next to the sweep's other results.
-  re-runs test passkey (seed 1) on each sweep's selected model and writes
-  `test_passkey_n50_<setting>.json` next to the original; sweeps still running wait for their
-  selection. `status` shows the extra result.
-- **Options:** `--name`, `--gpu-type A100` (optional pin; by default any Ampere+ GPU with
-  `--gpu-memory` (40G) or more, since GPU-hours are not a figure axis; full FT: `--gpu-memory 48G`), `--max-concurrent N`, `--no-ruler`, `--train-hours` (6, or 1
-  for baselines), `--test-hours 4`, `--ruler-hours 12` (per RULER array task),
-  `--ruler-max-batch-tokens`, `--ruler-max-new-tokens`, `--ruler-split-tasks` (see "Faster RULER"),
-  `--ruler-val`, `--test-ppl-max-sequences 500` (test PPL count, if different from validation's).
-  All: `uv run python -m posext.pipeline submit --help`.
-- **Training cost:** `runs/<setting>/train_summary.json` has a `cost` block: GPU-hours of
-  optimizer steps over all resumes (validation rounds and loading excluded), steady-state s/step,
-  tokens seen, mode, regime, sequence / target length, trainable parameters, GPU name.
+> [!IMPORTANT]
+> The files in `configs/` are starting points for the learning-rate sweeps, so they do not always hold the final settings. The
+> AdaRoPE one, for example, starts from default YaRN at a higher learning rate. To reproduce a number, use the `config.yaml` saved
+> next to it in `results/paper/`.
 
-**Experiment plan (all arms at once):** `scripts/scc/queue_experiment_plan.sh` queues the arms of
-`Documentation/next_steps_plan.md` (positional only, LoRA, full FT, DaRoPE, seed arms) plus the
-baselines with one protocol (RULER validation selection, passkey 500 per length, test PPL 500 per
-length, in-training passkey at 16k only). Set `PREFIX` to the queue date (e.g. `PREFIX=d1214`);
-the variables are documented at the top of the script. Jobs are not pinned to a GPU type. Then the table behind the figures:
+## Replicate one run
+
+This trains AdaRoPE (seed 0) and runs the paper's test evaluations. It works on any machine with a suitable GPU. For another
+trained method or seed, change the config path.
 
 ```bash
-bash scripts/scc/queue_experiment_plan.sh --dry-run
-uv run --with matplotlib python -m posext.tradeoff outputs/sweeps/d1214_* --plot   # outputs/plots/tradeoff/
+RUN=outputs/adarope_seed0
+
+# Train: 500 steps, about 20 minutes on an L40S
+uv run python -m posext.train --config results/paper/main/adarope/seed0/config.yaml --output-dir $RUN --no-wandb
+
+# Test
+uv run python -m posext.eval.ppl      --run $RUN --split test --max-sequences 500 --out $RUN/ppl.json
+uv run python -m posext.eval.passkey  --run $RUN --seed 1 --n-per-cell 100 --out $RUN/passkey.json
+uv run python -m posext.eval.ruler run --run $RUN --split test --out $RUN/ruler.json    # several GPU-hours
+uv run python -m posext.eval.shortctx --run $RUN --out $RUN/short_context.json
 ```
 
-`posext.tradeoff` writes one row per arm: selected setting, trainable parameters, GPU-hours
-(selected run and whole sweep; other GPU types flagged), test RULER / passkey / PPL, and every
-RULER task at every length (`ruler:<task>@<L>`). The y axis is `--metric` (default `ruler@16384`;
-also `ruler_avg`, `passkey@16384`, `ruler:niah_multikey_2@16384`), or the mean over a task/length
-subset with `--tasks 'niah_single_*' --lengths 16384` (names or globs; omitted = all). The
-dashed line is the best score reached with at most that many trainable parameters. `--gpu-hours` adds a
-second panel against training GPU-hours. Use `--name`
-to keep several figures side by side.
+- If RULER is interrupted, run the same command again and it continues. For a quick look, add `--max-samples 20`.
+- If training is interrupted, add `--resume`.
+- The baselines need no training. Replace `--run $RUN` with one of these, and choose another `--out` path:
+  - base model: `--pos-mode none`
+  - tuned YaRN: `--pos-mode yarn --factor 4 --beta-fast 64 --beta-slow 2 --attention-factor 1.2`
+- Compare your output with the files of the same name in `results/paper/main/adarope/seed0/`. Expect small differences: bf16
+  generation is not exactly repeatable, so compare scores, not individual answers.
 
-**Shared folder:** with the checkout anywhere under `/projectnb/cs599b1/projects/FrozenRoPE/` (normally `<user>/FrozenRoPE`),
-`env.sh` takes code, data, RULER, nltk, the uv Python (and `hf_home/` if copied) from
-`/projectnb/cs599b1/projects/FrozenRoPE`; caches, wandb and tmp stay in `students/$USER`. Set
-`POSEXT_SHARED_ROOT` to override (empty = student layout). Hand-submitted `.qsub` jobs run in the
-checkout they were submitted from.
+## Replicate the paper
 
-**Training curves.** Loss and gradient norm from the training logs (W&B is off in SCC jobs);
-matplotlib comes from `uv run --with`, so it is not a project dependency:
+### Tables and figures from the saved results
+
+No GPU needed:
 
 ```bash
-uv run --with matplotlib python -m posext.plot_training outputs/sweeps/temp_*            # panel per sweep
-uv run --with matplotlib python -m posext.plot_training logs/train_<job>.log ...         # train.qsub logs
+uv run python scripts/analysis/paper_results.py                        # all result tables -> results/paper/TABLES.md
+uv run --with matplotlib python report/final/figures/make_figs.py      # Figures 1-3
+cd report/final && latexmk -pdf main.tex                               # the paper (needs LaTeX)
 ```
 
-Writes `outputs/plots/<name>/`: `loss.png`, `grad_norm.png`, `compare.png` (each sweep's selected
-setting), `validation.png` + `val_curves.csv` (in-training val NLL = val loss, and passkey vs step),
-`train_val.png` (train loss + val NLL overlay), `test.png` (held-out test PPL / passkey bars when
-`results/sweeps/<name>/test_*.json` exist), `curves.csv` and `summary.md`.
-Run it on SCC, or copy the sweeps' `logs/` + `results/` JSON files locally first (no checkpoints needed).
+### Experiments
+
+Each trained run below can be repeated as in [Replicate one run](#replicate-one-run), using the `config.yaml` in its folder under
+`results/paper/`. Table and figure numbers are those of the final paper.
+
+| In the paper | Folder | Notes |
+|---|---|---|
+| Tables 2 and 4–8, Figures 1–3: main comparison | `main/` | 3 seeds per trained method |
+| Table 3: each half of AdaRoPE alone | `controls/` | AdaRoPE with the other half's gradient clipped to 0 (`train.clip_temp: 0` or `train.clip_freq: 0`) |
+| Section 5.1: LongLoRA | `longlora/` | 1 seed |
+| Table 9: AdaRoPE stopped early | `early_stop/` | evaluate `$RUN/snapshots/step_100` of an AdaRoPE run |
+| Table 10: frequencies of layers 8–13 reset | `reset_layers_8_13/` | evaluate an AdaRoPE run with the reset flags below |
+| Table 11: ablations | `ablations/` | preliminary protocol: 100 training sequences instead of 500, so not comparable to Table 2 |
+| Table 12: DaRoPE versions | `darope_variants/` | 1 seed; `main/darope` is the last row |
+| Appendix D: YaRN tuning | – | `uv run python -m posext.baselines.yarn_grid --device cuda --out-dir outputs/yarn_grid` |
+
+**Reset (Table 10).** Add these flags to the `ppl`, `passkey` and `ruler run` commands. Nothing is retrained. Choose new
+`--out` paths so you keep the original run's results.
 
 ```bash
-# All sweeps of one queue date once they finish:
-uv run --with matplotlib python -m posext.plot_training outputs/sweeps/d1214_* --name d1214
+--reset-pos-params a --reset-pos-layers 8,9,10,11,12,13
 ```
 
-**Testing the pipeline before a real overnight run.** Each tier catches what the previous one can't:
+**Error analysis (Figure 3, Tables 7 and 8).** This reads the saved predictions, so it needs no GPU:
 
-1. **Unit tests (laptop, seconds):** `uv run pytest tests/test_pipeline.py`. Covers the plan,
-   selection, job chaining and skip logic, with qsub and the GPU stages faked.
-2. **Dry run (SCC login node, seconds):** add `--dry-run`. Checks the config and sweep keys,
-   SCC paths and RULER data status, and prints the exact qsub commands. Submits nothing.
-3. **Smoke run (SCC, a few GPU-minutes plus queue time):** every real job and dependency on a tiny budget:
-
-   ```bash
-   bash scripts/scc/pipeline.sh configs/rq1/learned_freq_shared.yaml --name smoke_pipeline \
-     --sweep train.lr=1e-2,3e-2 --sweep train.steps=20 \
-     --ppl-max-sequences 2 --passkey-n-per-cell 1 \
-     --ruler-tasks niah_single_1 --ruler-lengths 4096 --ruler-max-samples 20 \
-     --train-hours 1 --test-hours 1 --ruler-hours 1
-   ```
-
-   It works if, once `qstat -u $USER` is empty:
-   - `status outputs/sweeps/smoke_pipeline` shows both settings trained with val numbers, one
-     marked selected, and test PPL / passkey / RULER filled in (`complete=True`).
-   - For a baseline, run the same check with `configs/rq1/pi.yaml --name smoke_baseline` and the
-     same eval flags (no `--sweep`). Use `--ruler-lengths 4096,8192` so the length array has more than one task.
-   - `grep -l Traceback outputs/sweeps/smoke_pipeline/logs/*` prints nothing.
-   - Re-running the identical command finishes in minutes, with logs saying "Already trained"
-     and no new results (proves resubmission is safe).
-   - Optional failure check: `qdel <train job id>.1` (task 1 only) while it runs; `select` should list
-     that setting as missing and still pick the other.
-
-   Smoke numbers are meaningless (20 steps, tiny evals); delete `outputs/sweeps/smoke_*`
-   and `results/sweeps/smoke_*` afterwards. `--ruler-max-samples` is for smoke runs only.
-
-## Layout
-
+```bash
+uv run python -m posext.eval.ruler_depth analyze --pred-dir outputs/ruler/adarope_seed0/test --out $RUN/ruler_by_depth.json
+uv run python -m posext.eval.passkey_depth analyze $RUN/passkey.json --out-dir $RUN/passkey_depth
 ```
-posext/           # model, data, train, eval, baselines
-configs/          # rq1/, rq3/, rq4/ (one YAML per cell), archive/ (old runs)
-scripts/scc/      # qsub scripts, pipeline, queue script
-tests/            # identity + plumbing tests (CPU)
-results/          # sweeps/ (test JSONs + logs), midway/ (Nov 2026 results)
-Documentation/    # proposal, plans, analyses, papers; archive/ = superseded
+
+**Attention per head (Section 5.2, Appendix A).** This measures how much each head attends to the passkey digits or RULER needles:
+
+```bash
+uv run python -m posext.eval.head_attention run --run $RUN --task passkey --lengths 16384 --n-per-cell 20 \
+    --paired-seeds --row-stats --out outputs/head_attention/adarope_passkey.json
+uv run python -m posext.eval.head_attention run --run $RUN --task niah_multikey_2 --lengths 16384 --n 100 --split test \
+    --max-new-tokens 48 --out outputs/head_attention/adarope_multikey.json
+uv run python -m posext.eval.head_attention summarize outputs/head_attention/*.json
 ```
+
+The small LoRA runs in Appendix A (LoRA on a few layers, together with AdaRoPE) train directly from `configs/rq4/lora_qk_L*.yaml`.
+Method and findings: [`Documentation/head_attention_analysis.md`](Documentation/head_attention_analysis.md).
+
+## Running on the BU SCC
+
+We ran everything on Boston University's Shared Computing Cluster. The scripts in `scripts/scc/` queue training, validation,
+selection and testing as dependent jobs. They assume our project, `cs599b1`. For another project, change `#$ -P cs599b1` in the
+`.qsub` files and the paths at the top of `env.sh`. On another cluster, use the commands above instead.
+
+**Set up once, on a login node,** from a checkout under `/projectnb` (the home quota is too small):
+
+```bash
+source scripts/scc/env.sh             # puts every cache on /projectnb; run this in each new shell
+bash scripts/scc/setup.sh             # installs uv and the packages
+bash scripts/scc/ruler_setup.sh       # downloads RULER; the jobs generate its prompts when needed
+```
+
+**One run from its saved config:**
+
+```bash
+bash scripts/scc/pipeline.sh results/paper/main/adarope/seed1/config.yaml --name repro_adarope_s1 \
+    --passkey-n-per-cell 100 --test-ppl-max-sequences 500 --ruler-split-tasks
+```
+
+Add `--dry-run` to see the jobs without submitting them, and `--gpu-memory 48G` for full fine-tuning.
+
+**The main comparison from scratch,** including the learning-rate sweeps. `PREFIX` names this batch of runs:
+
+```bash
+export PREFIX=repro
+
+# Seed 0: sweep learning rates, select on RULER validation, test the winner; plus the two baselines
+for arm in base_none base_yarn_tuned pos_only darope_temp_yarn lora_qk_yarn lora_all_yarn fft_yarn; do
+  ONLY=${PREFIX}_${arm} bash scripts/scc/queue_experiment_plan.sh
+done
+
+# Seeds 1 and 2, at the selected learning rates
+export FFT_LR=1e-5 DAROPE_TEMP_YARN_LR=3e-5
+for arm in pos_only darope_temp_yarn lora_qk_yarn lora_all_yarn fft_yarn; do
+  ONLY=${PREFIX}_${arm}_s1,${PREFIX}_${arm}_s2 bash scripts/scc/queue_experiment_plan.sh
+done
+```
+
+The script's header lists its other runs, such as the controls (`freq_only`, `temp_only`) and the DaRoPE versions. Use `--dry-run`
+first: this is a large batch, and testing one model on RULER alone takes about 5 GPU-hours.
+
+**Afterwards:**
+
+```bash
+uv run python -m posext.pipeline status outputs/sweeps/${PREFIX}_*            # progress and scores
+bash scripts/scc/pipeline.sh shortctx outputs/sweeps/${PREFIX}_pos_only       # short-context benchmarks
+```
+
+Trained models are in `outputs/sweeps/<name>/runs/` and test results in `results/sweeps/<name>/`; git ignores both. If a job fails
+or runs out of time, submit the same command again: finished work is skipped and the rest resumes.
+
+To try the whole chain cheaply first, add a tiny budget. The scores will be meaningless:
+
+```bash
+bash scripts/scc/pipeline.sh configs/rq1/learned_freq_shared.yaml --name smoke_test --sweep train.steps=20 \
+    --ppl-max-sequences 2 --passkey-n-per-cell 1 --ruler-tasks niah_single_1 --ruler-lengths 4096 --ruler-max-samples 20
+```
+
+## Authors and license
+
+Adithya Darshan Nayak, Nandini Narvekar and Francesco Zeolla, Boston University.
+
+Released under the [Apache 2.0 license](LICENSE). The model code is adapted from Hugging Face
+[transformers](https://github.com/huggingface/transformers) 4.57.1, and the RULER data and scoring come from
+[NVIDIA RULER](https://github.com/NVIDIA/RULER). Code adapted from other projects is credited in the file headers.

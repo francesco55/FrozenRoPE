@@ -1,0 +1,165 @@
+{
+  "sweep": "d1215_darope_temp_pi",
+  "metric": "ruler",
+  "nll_weight": 0.25,
+  "passkey_weight": 0.75,
+  "ppl_length": 16384,
+  "passkey_length": 16384,
+  "ruler_length": 16384,
+  "best": {
+    "index": 2,
+    "name": "rq3_darope_temp_pi__lr3e-4",
+    "run_dir": "outputs/sweeps/d1215_darope_temp_pi/runs/rq3_darope_temp_pi__lr3e-4",
+    "overrides": {
+      "train.lr": 0.0003,
+      "val.passkey_lengths": [
+        16384
+      ],
+      "val.passkey_n_per_cell": 20
+    },
+    "model_args": [
+      "--run",
+      "outputs/sweeps/d1215_darope_temp_pi/runs/rq3_darope_temp_pi__lr3e-4"
+    ],
+    "nll": 2.9899504709243776,
+    "ppl": 19.884697596483473,
+    "ppl_by_length": {
+      "4096": 20.70320284171192,
+      "8192": 19.8335776405744,
+      "16384": 19.884697596483473
+    },
+    "passkey_accuracy": 0.242,
+    "passkey_by_length": {
+      "4096": 0.718,
+      "8192": 0.008,
+      "16384": 0.0
+    },
+    "passkey_select": 0.0,
+    "ruler_avg": 11.03,
+    "ruler_by_length": {
+      "4096": 21.0,
+      "8192": 11.75,
+      "16384": 0.34
+    },
+    "ruler_select": 0.34,
+    "score": 0.34
+  },
+  "ranking": [
+    {
+      "index": 2,
+      "name": "rq3_darope_temp_pi__lr3e-4",
+      "run_dir": "outputs/sweeps/d1215_darope_temp_pi/runs/rq3_darope_temp_pi__lr3e-4",
+      "overrides": {
+        "train.lr": 0.0003,
+        "val.passkey_lengths": [
+          16384
+        ],
+        "val.passkey_n_per_cell": 20
+      },
+      "model_args": [
+        "--run",
+        "outputs/sweeps/d1215_darope_temp_pi/runs/rq3_darope_temp_pi__lr3e-4"
+      ],
+      "nll": 2.9899504709243776,
+      "ppl": 19.884697596483473,
+      "ppl_by_length": {
+        "4096": 20.70320284171192,
+        "8192": 19.8335776405744,
+        "16384": 19.884697596483473
+      },
+      "passkey_accuracy": 0.242,
+      "passkey_by_length": {
+        "4096": 0.718,
+        "8192": 0.008,
+        "16384": 0.0
+      },
+      "passkey_select": 0.0,
+      "ruler_avg": 11.03,
+      "ruler_by_length": {
+        "4096": 21.0,
+        "8192": 11.75,
+        "16384": 0.34
+      },
+      "ruler_select": 0.34,
+      "score": 0.34
+    },
+    {
+      "index": 1,
+      "name": "rq3_darope_temp_pi__lr1e-4",
+      "run_dir": "outputs/sweeps/d1215_darope_temp_pi/runs/rq3_darope_temp_pi__lr1e-4",
+      "overrides": {
+        "train.lr": 0.0001,
+        "val.passkey_lengths": [
+          16384
+        ],
+        "val.passkey_n_per_cell": 20
+      },
+      "model_args": [
+        "--run",
+        "outputs/sweeps/d1215_darope_temp_pi/runs/rq3_darope_temp_pi__lr1e-4"
+      ],
+      "nll": 2.929137191772461,
+      "ppl": 18.711479111773937,
+      "ppl_by_length": {
+        "4096": 20.209112151070133,
+        "8192": 18.693443827256065,
+        "16384": 18.711479111773937
+      },
+      "passkey_accuracy": 0.25066666666666665,
+      "passkey_by_length": {
+        "4096": 0.552,
+        "8192": 0.196,
+        "16384": 0.004
+      },
+      "passkey_select": 0.004,
+      "ruler_avg": 7.95,
+      "ruler_by_length": {
+        "4096": 14.56,
+        "8192": 9.0,
+        "16384": 0.28
+      },
+      "ruler_select": 0.28,
+      "score": 0.28
+    },
+    {
+      "index": 3,
+      "name": "rq3_darope_temp_pi__lr1e-3",
+      "run_dir": "outputs/sweeps/d1215_darope_temp_pi/runs/rq3_darope_temp_pi__lr1e-3",
+      "overrides": {
+        "train.lr": 0.001,
+        "val.passkey_lengths": [
+          16384
+        ],
+        "val.passkey_n_per_cell": 20
+      },
+      "model_args": [
+        "--run",
+        "outputs/sweeps/d1215_darope_temp_pi/runs/rq3_darope_temp_pi__lr1e-3"
+      ],
+      "nll": 3.404313702583313,
+      "ppl": 30.093635450914018,
+      "ppl_by_length": {
+        "4096": 31.999209604056965,
+        "8192": 31.14298234396338,
+        "16384": 30.093635450914018
+      },
+      "passkey_accuracy": 0.018666666666666668,
+      "passkey_by_length": {
+        "4096": 0.02,
+        "8192": 0.036,
+        "16384": 0.0
+      },
+      "passkey_select": 0.0,
+      "ruler_avg": 1.18,
+      "ruler_by_length": {
+        "4096": 3.16,
+        "8192": 0.38,
+        "16384": 0.0
+      },
+      "ruler_select": 0.0,
+      "score": 0.0
+    }
+  ],
+  "missing": [],
+  "selected_at": "2026-12-15 17:52:10"
+}

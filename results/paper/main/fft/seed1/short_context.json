@@ -1,0 +1,72 @@
+{
+  "source": "/projectnb/cs599b1/projects/FrozenRoPE/fdzeolla/FrozenRoPE/outputs/sweeps/d1214_fft_yarn_s1/runs/rq4_fft_yarn_tuned",
+  "tasks": {
+    "mmlu_continuation": {
+      "n": 14042,
+      "acc": 0.37352229027204104,
+      "acc_stderr": 0.003966439756494284,
+      "acc_norm": 0.39588377723970947,
+      "acc_norm_stderr": 0.00401798405713886,
+      "subgroups": {
+        "mmlu_continuation::stem": {
+          "n": 3153,
+          "acc": 0.3431652394544878,
+          "acc_stderr": 0.00827834547808527,
+          "acc_norm": 0.3602917856010149,
+          "acc_norm_stderr": 0.008359728607416059
+        },
+        "mmlu_continuation::other": {
+          "n": 3107,
+          "acc": 0.43965239781139365,
+          "acc_stderr": 0.008611380943936398,
+          "acc_norm": 0.4628258770518185,
+          "acc_norm_stderr": 0.008695974653981024
+        },
+        "mmlu_continuation::social sciences": {
+          "n": 3077,
+          "acc": 0.4169645758856029,
+          "acc_stderr": 0.008730005304949133,
+          "acc_norm": 0.430939226519337,
+          "acc_norm_stderr": 0.008809400684148856
+        },
+        "mmlu_continuation::humanities": {
+          "n": 4705,
+          "acc": 0.32178533475026566,
+          "acc_stderr": 0.006665060197601584,
+          "acc_norm": 0.3526036131774708,
+          "acc_norm_stderr": 0.006800488587651929
+        }
+      },
+      "n_subtasks": 57,
+      "num_fewshot": 5
+    },
+    "hellaswag": {
+      "n": 10042,
+      "acc": 0.506970722963553,
+      "acc_stderr": 0.00498929647115706,
+      "acc_norm": 0.6827325234017128,
+      "acc_norm_stderr": 0.004644613601104203,
+      "num_fewshot": 0
+    },
+    "arc_easy": {
+      "n": 2376,
+      "acc": 0.6961279461279462,
+      "acc_stderr": 0.009437524848293738,
+      "acc_norm": 0.7074915824915825,
+      "acc_norm_stderr": 0.009334649503078418,
+      "num_fewshot": 0
+    },
+    "piqa": {
+      "n": 1838,
+      "acc": 0.750272034820457,
+      "acc_stderr": 0.010099232969867504,
+      "acc_norm": 0.7573449401523396,
+      "acc_norm_stderr": 0.010002002569708696,
+      "num_fewshot": 0
+    }
+  },
+  "headline_metric": "acc_norm",
+  "max_length": 4096,
+  "limit": null,
+  "lm_eval_version": "0.4.13"
+}

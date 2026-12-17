@@ -1,6 +1,6 @@
 #!/bin/bash -l
 # Queue the arms of Documentation/next_steps_plan.md (+ training-free baselines) with one
-# protocol (decided 2026-12-02, Documentation/handoff.md): one pipeline sweep per arm, each running
+# protocol (decided 2026-12-02): one pipeline sweep per arm, each running
 #   train (500 sequences, 1 epoch; in-training passkey @16k, 100 prompts)
 #   -> validation: PG-19 PPL, passkey 500 per length, RULER validation 2,400 samples
 #   -> select (default: val RULER average @16k) -> test on the winner: PPL 500 per length,
@@ -26,13 +26,14 @@
 #                       `qgpus` lists SCC types.
 #   METRIC              selection metric (default ruler; combined | ppl | passkey | ruler)
 #   RULER_BATCH_TOKENS  batched RULER decoding budget (default 0 = batch size 1). The bf16 check
-#                       of 2026-12-02 (handoff.md section 2) found equal scores but no speedup
+#                       of 2026-12-02 found equal scores but no speedup
 #                       (1,237 s vs 1,260 s for 1,200 samples), so batching stays off.
 #   ONLY                comma-separated arm names to queue (default: every arm not in OPTIONAL)
 #   PREFIX              required sweep-name prefix: the date the runs were queued, e.g. PREFIX=d1214
 #                       (d = no leading digit in SGE job names); keep that prefix when resubmitting a
 #                       killed sweep, or it starts a new one. Older sweeps used xp / xpt3.
-#   OPTIONAL            arms queued only when named in ONLY (default: ${PREFIX}_fft_pos)
+#   OPTIONAL            arms queued only when named in ONLY (default: the arms that train positional
+#                       parameters together with LoRA or full FT, which are not in the report's tables)
 #   DAROPE_TEMP_LR      lr selected for ${PREFIX}_darope_temp_4L; the native-L DaRoPE alternative runs
 #                       at it only (no sweep) and is skipped while it is unset. E.g. after the main arms:
 #                       DAROPE_TEMP_LR=1e-3 ONLY=d1214_darope_temp_native bash ...
@@ -63,7 +64,7 @@ PASS=()  # extra pipeline flags for every arm (e.g. smoke overrides)
 for arg in "$@"; do
   if [[ "$arg" == --dry-run ]]; then DRY=(--dry-run); else PASS+=("$arg"); fi
 done
-OPTIONAL="${OPTIONAL:-${PREFIX}_fft_pos}"
+OPTIONAL="${OPTIONAL:-${PREFIX}_lora_qk_pos,${PREFIX}_lora_all_pos,${PREFIX}_fft_pos}"
 
 # ---------------------------------------------------------------------------------------------
 # Arms: "name|config|extra pipeline args" (Documentation/next_steps_plan.md). Tuned YaRN for every
@@ -72,11 +73,15 @@ OPTIONAL="${OPTIONAL:-${PREFIX}_fft_pos}"
 # Tuned-YaRN init for learned positional params (as in the xpt3_* sweeps of 2026-12-03).
 TUNED_INIT="--sweep pos.yarn.factor=4.0 --sweep pos.yarn.beta_fast=64.0 --sweep pos.yarn.beta_slow=2.0 --sweep pos.yarn.attention_factor=1.2"
 ARMS=(
-  "${PREFIX}_pos_only|configs/rq4/pos_only_temp_head_yarn.yaml|--sweep train.lr=1e-2,3e-2"
+  # AdaRoPE. xp_pos_only used the configs' default-YaRN start at 1e-2 / 3e-2 and scored lower (val RULER@16k 42.5 / 35.1 vs 55.2).
+  "${PREFIX}_pos_only|configs/rq4/pos_only_temp_head_yarn.yaml|--sweep train.lr=1e-3,3e-3 ${TUNED_INIT}"
+  # One half of AdaRoPE alone: the other half's gradient is clipped to 0, so it stays at tuned YaRN. AdaRoPE's lr, no sweep.
+  "${PREFIX}_freq_only|configs/rq4/pos_only_temp_head_yarn.yaml|--sweep train.clip_temp=0 --sweep train.lr=3e-3 ${TUNED_INIT}"
+  "${PREFIX}_temp_only|configs/rq4/pos_only_temp_head_yarn.yaml|--sweep train.clip_freq=0 --sweep train.lr=3e-3 ${TUNED_INIT}"
   "${PREFIX}_lora_qk_yarn|configs/rq4/lora_qk_yarn_tuned.yaml|--sweep lora.lr=1e-4,3e-4"
-  "${PREFIX}_lora_qk_pos|configs/rq4/lora_temp_head_yarn.yaml|--sweep lora.lr=1e-4,3e-4"
+  "${PREFIX}_lora_qk_pos|configs/rq4/lora_temp_head_yarn.yaml|--sweep lora.lr=1e-4,3e-4 --sweep train.lr=3e-3 ${TUNED_INIT}"  # as xpt3_lora_qk_pos; OPTIONAL
   "${PREFIX}_lora_all_yarn|configs/rq4/lora_all_yarn_tuned.yaml|--sweep lora.lr=1e-4,3e-4"
-  "${PREFIX}_lora_all_pos|configs/rq4/lora_all_temp_head_yarn.yaml|--sweep lora.lr=1e-4,3e-4"
+  "${PREFIX}_lora_all_pos|configs/rq4/lora_all_temp_head_yarn.yaml|--sweep lora.lr=1e-4,3e-4 --sweep train.lr=3e-3 ${TUNED_INIT}"  # as xpt3_lora_all_pos; OPTIONAL
   # Full FT with fp32 master weights (2026-12-14). 4-point grid: the bf16 runs froze large weights but
   # updated small ones fully, and 3e-5 won at the top edge every time (argues upward, 1e-4); real updates
   # at batch 1 with constant lr and no warmup may instead want less (3e-6). Training is ~20-30 min
@@ -100,7 +105,7 @@ ARMS=(
   "${PREFIX}_darope_pi_init|configs/rq3/darope_pi_init.yaml|"
   # As darope_temp_pi with YaRN's ramp on the fast bands (2026-12-15): init = tuned YaRN, so it needs
   # smaller updates than the PI-prior arms, whose lowest lr (1e-4) had the best val PPL.
-  "${PREFIX}_darope_temp_yarn|configs/rq3/darope_temp_yarn.yaml|--sweep train.lr=3e-5,1e-4,3e-4"
+  "${PREFIX}_darope_temp_yarn|configs/rq3/darope_temp_yarn.yaml|--sweep train.lr=1e-5,3e-5,1e-4,3e-4"
 )
 # Seed arms: "name|config|extra args" at the seed-0 sweep's selected lr; SEEDS are appended below.
 SEED_ARMS=(
@@ -122,7 +127,7 @@ BASELINES=(
   "${PREFIX}_base_yarn_tuned|configs/rq1/yarn_tuned.yaml|"
 )
 
-# Protocol shared by every arm (handoff.md: decisions of 2026-12-02).
+# Protocol shared by every arm (decisions of 2026-12-02).
 RULER_BATCH_TOKENS="${RULER_BATCH_TOKENS:-0}"
 COMMON=(
   --metric "${METRIC:-ruler}"

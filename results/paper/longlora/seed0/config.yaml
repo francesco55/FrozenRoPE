@@ -1,0 +1,65 @@
+# RQ4: LongLoRA (Chen et al., ICLR 2024) with grid-tuned YaRN (training-free RoPE).
+# LongLoRA = LoRA on the attention projections (Q/K/V/O, rank 8) + trainable input embedding and
+# norm layers + shifted sparse attention (S2-Attn) during training only (full attention at eval).
+# data / train / lora / val are the team's LoRA arm settings (configs/rq4/lora_*.yaml, run through
+# scripts/scc/queue_experiment_plan.sh): bf16, default AdamW, lora.lr swept 1e-4 / 3e-4, no warmup.
+# Only the `longlora:` section is LongLoRA's own (posext/longlora.py). The paper's betas
+# (0.9, 0.95), lr 2e-5 and warmup are not used.
+#
+#   bash scripts/scc/pipeline.sh configs/rq4/longlora_yarn_tuned.yaml --name rq4_longlora_yarn \
+#     --sweep lora.lr=1e-4,3e-4 --sweep "val.passkey_lengths=[16384]" --sweep val.passkey_n_per_cell=20 \
+#     --metric ruler --ruler-val --ruler-split-tasks --passkey-n-per-cell 100 \
+#     --test-ppl-max-sequences 500 --gpu-type L40S
+name: rq4_longlora_yarn_tuned
+seed: 0
+model: allenai/OLMo-2-0425-1B
+dtype: bfloat16
+attn_implementation: sdpa
+pos:
+  mode: yarn
+  yarn:  # grid-tuned (configs/rq1/yarn_tuned.yaml, 2026-11-10 grid)
+    factor: 4.0
+    beta_fast: 64.0
+    beta_slow: 2.0
+    attention_factor: 1.2
+data:
+  regime: long
+  split: train
+  seq_len: 16384
+  target_len: 16384
+  max_sequences: 500
+  max_chunks_per_book: 1
+  num_workers: 0
+train:
+  steps: 500
+  batch_size: 1
+  lr: 1.0e-4          # unused (no positional params); keep for config completeness
+  weight_decay: 0.0
+  grad_clip: 1.0
+  clip_lora: 1.0      # covers the adapters and the LongLoRA embedding/norm weights (one group)
+  logit_chunk_size: 2048
+  log_every: 10
+  save_every: 100     # each save writes ~0.4 GB embedding/norms (bf16) + adapters
+lora:
+  enabled: true
+  r: 8
+  alpha: 16
+  dropout: 0.05
+  target_modules: [q_proj, k_proj, v_proj, o_proj]
+  lr: 3.0e-4
+longlora:
+  train_embed_norm: true  # input embedding + every norm weight train with the adapters
+  s2_attn_group: 4096     # seq_len / 4 (LongLoRA); also OLMo-2's native context
+val:
+  every: 100
+  snapshots: false    # each snapshot would carry the 0.4 GB embedding
+  ppl_lengths: [4096, 16384]
+  ppl_max_sequences: 8
+  passkey_lengths: [16384]
+  passkey_depths: [0.0, 0.25, 0.5, 0.75, 1.0]
+  passkey_n_per_cell: 6  # the queue script overrides to 20 (--sweep val.passkey_n_per_cell=20)
+output_dir: outputs/rq4_longlora_yarn_tuned
+wandb:
+  enabled: false
+  project: frozenrope
+  run_name: rq4_longlora_yarn_tuned

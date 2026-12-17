@@ -1,0 +1,165 @@
+{
+  "sweep": "d1215_darope_temp_yarn",
+  "metric": "ruler",
+  "nll_weight": 0.25,
+  "passkey_weight": 0.75,
+  "ppl_length": 16384,
+  "passkey_length": 16384,
+  "ruler_length": 16384,
+  "best": {
+    "index": 1,
+    "name": "rq3_darope_temp_yarn__lr3e-5",
+    "run_dir": "outputs/sweeps/d1215_darope_temp_yarn/runs/rq3_darope_temp_yarn__lr3e-5",
+    "overrides": {
+      "train.lr": 3e-05,
+      "val.passkey_lengths": [
+        16384
+      ],
+      "val.passkey_n_per_cell": 20
+    },
+    "model_args": [
+      "--run",
+      "outputs/sweeps/d1215_darope_temp_yarn/runs/rq3_darope_temp_yarn__lr3e-5"
+    ],
+    "nll": 2.657982499599457,
+    "ppl": 14.267475405287101,
+    "ppl_by_length": {
+      "4096": 16.557793137280516,
+      "8192": 14.652144767140623,
+      "16384": 14.267475405287101
+    },
+    "passkey_accuracy": 0.9553333333333334,
+    "passkey_by_length": {
+      "4096": 1.0,
+      "8192": 0.924,
+      "16384": 0.942
+    },
+    "passkey_select": 0.942,
+    "ruler_avg": 54.65,
+    "ruler_by_length": {
+      "4096": 63.53,
+      "8192": 57.19,
+      "16384": 43.22
+    },
+    "ruler_select": 43.22,
+    "score": 43.22
+  },
+  "ranking": [
+    {
+      "index": 1,
+      "name": "rq3_darope_temp_yarn__lr3e-5",
+      "run_dir": "outputs/sweeps/d1215_darope_temp_yarn/runs/rq3_darope_temp_yarn__lr3e-5",
+      "overrides": {
+        "train.lr": 3e-05,
+        "val.passkey_lengths": [
+          16384
+        ],
+        "val.passkey_n_per_cell": 20
+      },
+      "model_args": [
+        "--run",
+        "outputs/sweeps/d1215_darope_temp_yarn/runs/rq3_darope_temp_yarn__lr3e-5"
+      ],
+      "nll": 2.657982499599457,
+      "ppl": 14.267475405287101,
+      "ppl_by_length": {
+        "4096": 16.557793137280516,
+        "8192": 14.652144767140623,
+        "16384": 14.267475405287101
+      },
+      "passkey_accuracy": 0.9553333333333334,
+      "passkey_by_length": {
+        "4096": 1.0,
+        "8192": 0.924,
+        "16384": 0.942
+      },
+      "passkey_select": 0.942,
+      "ruler_avg": 54.65,
+      "ruler_by_length": {
+        "4096": 63.53,
+        "8192": 57.19,
+        "16384": 43.22
+      },
+      "ruler_select": 43.22,
+      "score": 43.22
+    },
+    {
+      "index": 2,
+      "name": "rq3_darope_temp_yarn__lr1e-4",
+      "run_dir": "outputs/sweeps/d1215_darope_temp_yarn/runs/rq3_darope_temp_yarn__lr1e-4",
+      "overrides": {
+        "train.lr": 0.0001,
+        "val.passkey_lengths": [
+          16384
+        ],
+        "val.passkey_n_per_cell": 20
+      },
+      "model_args": [
+        "--run",
+        "outputs/sweeps/d1215_darope_temp_yarn/runs/rq3_darope_temp_yarn__lr1e-4"
+      ],
+      "nll": 2.6635689425468443,
+      "ppl": 14.347402889941531,
+      "ppl_by_length": {
+        "4096": 16.455855270660678,
+        "8192": 14.746317211140978,
+        "16384": 14.347402889941531
+      },
+      "passkey_accuracy": 0.894,
+      "passkey_by_length": {
+        "4096": 0.998,
+        "8192": 0.928,
+        "16384": 0.756
+      },
+      "passkey_select": 0.756,
+      "ruler_avg": 52.31,
+      "ruler_by_length": {
+        "4096": 64.03,
+        "8192": 55.22,
+        "16384": 37.69
+      },
+      "ruler_select": 37.69,
+      "score": 37.69
+    },
+    {
+      "index": 3,
+      "name": "rq3_darope_temp_yarn__lr3e-4",
+      "run_dir": "outputs/sweeps/d1215_darope_temp_yarn/runs/rq3_darope_temp_yarn__lr3e-4",
+      "overrides": {
+        "train.lr": 0.0003,
+        "val.passkey_lengths": [
+          16384
+        ],
+        "val.passkey_n_per_cell": 20
+      },
+      "model_args": [
+        "--run",
+        "outputs/sweeps/d1215_darope_temp_yarn/runs/rq3_darope_temp_yarn__lr3e-4"
+      ],
+      "nll": 2.726421208381653,
+      "ppl": 15.278111885213928,
+      "ppl_by_length": {
+        "4096": 16.993750750485688,
+        "8192": 15.700828533723024,
+        "16384": 15.278111885213928
+      },
+      "passkey_accuracy": 0.796,
+      "passkey_by_length": {
+        "4096": 0.882,
+        "8192": 0.642,
+        "16384": 0.864
+      },
+      "passkey_select": 0.864,
+      "ruler_avg": 46.24,
+      "ruler_by_length": {
+        "4096": 57.84,
+        "8192": 49.94,
+        "16384": 30.94
+      },
+      "ruler_select": 30.94,
+      "score": 30.94
+    }
+  ],
+  "missing": [],
+  "selected_at": "2026-12-15 21:20:21"
+}

@@ -3,17 +3,17 @@
 > **Single seed (2026-12-16):** every number and figure in this file is from one training seed (seed 0). For the report, use the
 > averages over three seeds of training instead:
 > - multikey_1 by depth: `report/final/figures/fig_depth_multikey1.pdf` (script: `report/final/figures/make_figs.py`)
-> - passkey by depth: `report/final/tables/passkey_depth.tex`
-> - copied needles per seed (multikey_2 @16k): comments in `report/final/sections/results/failure_modes.tex`
-> - raw files per seed, with the valid full FT and DaRoPE runs: `outputs/depth_analysis/{d1214,d1215}/ruler/` (seed 0 of the other arms: `xp/`, `xpt3/`)
+> - passkey by depth and wrong answers on multikey_2: `results/paper/TABLES.md`
+> - per seed, with valid full fine-tuning and DaRoPE: `results/paper/main/*/seed*/ruler_by_depth.json`
 
-> **Full-FT caveat (2026-12-14):** the full-FT runs here (`xp_fft_*`, `xpt3_fft_*`) trained bf16 weights without fp32 master weights and are **invalid** (most weights never moved; CLAUDE.md step 9). Ignore the full-FT conclusions below; the valid rerun is `d1214_fft_yarn` (see the note above).
+> **No full fine-tuning here (2026-12-17):** its seed-0 runs of this set (`xp_fft_*`, `xpt3_fft_*`) updated bf16 weights, so most weights
+> never moved, and were removed as invalid. The valid runs are in `results/paper/main/fft/`.
 
-Test-split results for all arms, from `outputs/depth_analysis/{xp,xpt3}/` (`test_ruler_depth_*.json`, `post_*.json`,
+Test-split results from `outputs/depth_analysis/{xp,xpt3}/` (`test_ruler_depth_*.json`, `post_*.json`,
 `passkey_depth_*.json`). Figures from `outputs/depth_analysis/csv/make_figs.py`, tables from `make_md.py`, both reading the CSVs written by
 `export.py`, so regenerate rather than edit by hand.
 
-**Models.** *+ pos*: learned positional parameters (tuned-YaRN init, `xpt3_*`) trained with the adapter/backbone.
+**Models.** *+ pos*: learned positional parameters (tuned-YaRN init, `xpt3_*`) trained with the adapter.
 *+ YaRN*: tuned YaRN kept fixed (`xp_*_yarn`). *Pos-only*: positional parameters only. *Default init*: the superseded
 `xp_*_pos` arms.
 
@@ -32,8 +32,8 @@ task cell (about ±14 pts). The `mean` column is the unweighted mean of the ten 
 4. **Failure kind differs more than failure depth.** *+ pos* arms give no value more often than their *+ YaRN* twins;
    *+ YaRN* arms more often copy a wrong needle.
 5. **Wrong-needle copies show primacy in the *+ pos* arms**: 36–55% come from the first tenth vs ~11% chance.
-   *+ YaRN* arms are milder (16–26%), and YaRN (tuned) and Full FT + YaRN over-copy the last tenth instead (42%, 32%).
-6. **Passkey no longer separates the adapter/FT arms** (≈100% everywhere). Pos-only scores 0% at 16k at every depth by
+   *+ YaRN* arms are milder (16–26%), and YaRN (tuned) over-copies the last tenth instead (42%).
+6. **Passkey does not separate the LoRA arms** (≈100% everywhere). Pos-only scores 0% at 16k at every depth by
    continuing the filler text, while scoring ≈100% on RULER single_1/2 at 16k: a generation failure, not a depth effect.
 
 ## 1. Compare models: RULER accuracy by depth
@@ -65,10 +65,8 @@ pos-only is weakest early (36–42% in the earliest 20%).
 | Pos-only | 59 | 56 | 56 | 60 | 60 | 55 | 58 | 60 | 62 | 63 | 64 |
 | LoRA QK + pos | 62 | 62 | 60 | 60 | 61 | 59 | 59 | 62 | 62 | 64 | 67 |
 | LoRA all + pos | 63 | 64 | 63 | 63 | 61 | 57 | 62 | 61 | 64 | 66 | 70 |
-| Full FT + pos | 62 | 62 | 59 | 62 | 60 | 57 | 59 | 61 | 63 | 65 | 68 |
 | LoRA QK + YaRN | 63 | 65 | 63 | 62 | 64 | 61 | 62 | 60 | 59 | 62 | 68 |
 | LoRA all + YaRN | 66 | 67 | 63 | 65 | 66 | 64 | 64 | 65 | 66 | 68 | 73 |
-| Full FT + YaRN | 60 | 62 | 61 | 62 | 61 | 57 | 59 | 58 | 59 | 60 | 63 |
 
 **Pooled**
 
@@ -80,10 +78,8 @@ pos-only is weakest early (36–42% in the earliest 20%).
 | Pos-only | 59 | 59 | 48 | 62 | 57 | 61 | 60 | 55 | 61 | 62 | 63 |
 | LoRA QK + pos | 61 | 66 | 52 | 62 | 58 | 65 | 62 | 57 | 61 | 62 | 66 |
 | LoRA all + pos | 63 | 68 | 54 | 65 | 59 | 64 | 64 | 56 | 63 | 65 | 69 |
-| Full FT + pos | 61 | 66 | 51 | 65 | 58 | 63 | 62 | 56 | 63 | 64 | 67 |
 | LoRA QK + YaRN | 62 | 68 | 55 | 65 | 62 | 65 | 65 | 55 | 58 | 60 | 67 |
 | LoRA all + YaRN | 66 | 69 | 55 | 68 | 63 | 69 | 66 | 61 | 65 | 67 | 72 |
-| Full FT + YaRN | 60 | 66 | 53 | 65 | 59 | 62 | 62 | 54 | 59 | 59 | 61 |
 
 **Task mix**
 
@@ -99,10 +95,8 @@ pos-only is weakest early (36–42% in the earliest 20%).
 | Pos-only | 63 | 42 | 36 | 65 | 65 | 57 | 57 | 65 | 71 | 83 | 89 |
 | LoRA QK + pos | 67 | 60 | 58 | 63 | 63 | 61 | 55 | 72 | 71 | 79 | 91 |
 | LoRA all + pos | 73 | 71 | 76 | 79 | 61 | 50 | 66 | 67 | 74 | 87 | 96 |
-| Full FT + pos | 70 | 60 | 58 | 76 | 67 | 59 | 60 | 67 | 77 | 87 | 91 |
 | LoRA QK + YaRN | 73 | 71 | 70 | 83 | 69 | 64 | 74 | 60 | 62 | 81 | 96 |
 | LoRA all + YaRN | 72 | 71 | 70 | 86 | 65 | 59 | 64 | 63 | 69 | 81 | 93 |
-| Full FT + YaRN | 72 | 69 | 64 | 84 | 67 | 61 | 74 | 65 | 69 | 74 | 91 |
 
 </details>
 
@@ -118,10 +112,8 @@ pos-only is weakest early (36–42% in the earliest 20%).
 | Pos-only | 64 | 72 | 64 | 63 | 62 | 61 | 64 | 62 | 63 | 61 | 72 |
 | LoRA QK + pos | 68 | 79 | 65 | 66 | 61 | 65 | 67 | 63 | 68 | 71 | 78 |
 | LoRA all + pos | 70 | 79 | 69 | 68 | 64 | 66 | 67 | 67 | 69 | 72 | 79 |
-| Full FT + pos | 68 | 80 | 69 | 69 | 61 | 62 | 68 | 66 | 66 | 65 | 76 |
 | LoRA QK + YaRN | 67 | 80 | 62 | 64 | 64 | 61 | 63 | 65 | 66 | 68 | 77 |
 | LoRA all + YaRN | 70 | 82 | 66 | 66 | 65 | 61 | 67 | 66 | 68 | 73 | 82 |
-| Full FT + YaRN | 63 | 74 | 60 | 64 | 62 | 58 | 62 | 58 | 59 | 65 | 71 |
 
 **4k**
 
@@ -133,10 +125,8 @@ pos-only is weakest early (36–42% in the earliest 20%).
 | Pos-only | 72 | 84 | 74 | 72 | 70 | 64 | 64 | 68 | 69 | 73 | 79 |
 | LoRA QK + pos | 75 | 86 | 76 | 70 | 70 | 71 | 68 | 72 | 74 | 76 | 87 |
 | LoRA all + pos | 76 | 84 | 77 | 75 | 72 | 70 | 70 | 74 | 74 | 80 | 84 |
-| Full FT + pos | 76 | 88 | 81 | 75 | 74 | 71 | 67 | 71 | 72 | 78 | 84 |
 | LoRA QK + YaRN | 73 | 84 | 77 | 69 | 66 | 65 | 67 | 64 | 73 | 82 | 86 |
 | LoRA all + YaRN | 78 | 85 | 79 | 75 | 73 | 71 | 71 | 76 | 78 | 83 | 88 |
-| Full FT + YaRN | 72 | 78 | 75 | 70 | 66 | 64 | 66 | 70 | 72 | 77 | 84 |
 
 **Default-init runs, 16k**
 
@@ -145,7 +135,6 @@ pos-only is weakest early (36–42% in the earliest 20%).
 | Pos-only (default init) | 42 | 29 | 26 | 25 | 36 | 40 | 50 | 55 | 58 | 56 | 46 |
 | LoRA QK + pos (default init) | 58 | 58 | 57 | 59 | 57 | 59 | 54 | 55 | 54 | 64 | 61 |
 | LoRA all + pos (default init) | 60 | 63 | 58 | 59 | 57 | 60 | 54 | 58 | 60 | 64 | 68 |
-| Full FT + pos (default init) | 59 | 58 | 52 | 57 | 56 | 61 | 60 | 56 | 61 | 65 | 65 |
 
 </details>
 
@@ -202,17 +191,6 @@ YaRN (tuned) loses the middle on every single-needle task.
 | multikey_2 | 7 | 16 | 2 | 2 | 7 | 0 | 4 | 0 | 8 | 12 | 22 |
 | multikey_3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
 
-**Full FT + pos**
-
-| task | mean | 0% | 10% | 20% | 30% | 40% | 50% | 60% | 70% | 80% | 90% |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| single_1 | 100 | 100 | 100 | 100 | 100 | 100 | 98 | 100 | 100 | 100 | 100 |
-| single_2 | 100 | 100 | 100 | 100 | 98 | 100 | 100 | 100 | 100 | 100 | 100 |
-| single_3 | 97 | 98 | 97 | 99 | 97 | 85 | 98 | 100 | 100 | 100 | 100 |
-| multikey_1 | 70 | 60 | 58 | 76 | 67 | 59 | 60 | 67 | 77 | 87 | 91 |
-| multikey_2 | 3 | 16 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2 | 14 |
-| multikey_3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 4 |
-
 **LoRA QK + YaRN**
 
 | task | mean | 0% | 10% | 20% | 30% | 40% | 50% | 60% | 70% | 80% | 90% |
@@ -234,17 +212,6 @@ YaRN (tuned) loses the middle on every single-needle task.
 | multikey_1 | 72 | 71 | 70 | 86 | 65 | 59 | 64 | 63 | 69 | 81 | 93 |
 | multikey_2 | 25 | 30 | 8 | 10 | 26 | 30 | 23 | 27 | 27 | 27 | 40 |
 | multikey_3 | 1 | 0 | 2 | 0 | 2 | 2 | 0 | 2 | 0 | 0 | 6 |
-
-**Full FT + YaRN**
-
-| task | mean | 0% | 10% | 20% | 30% | 40% | 50% | 60% | 70% | 80% | 90% |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| single_1 | 99 | 98 | 100 | 100 | 100 | 100 | 100 | 100 | 98 | 100 | 98 |
-| single_2 | 99 | 98 | 100 | 100 | 100 | 100 | 96 | 100 | 100 | 100 | 100 |
-| single_3 | 86 | 91 | 97 | 87 | 94 | 76 | 84 | 82 | 88 | 85 | 79 |
-| multikey_1 | 72 | 69 | 64 | 84 | 67 | 61 | 74 | 65 | 69 | 74 | 91 |
-| multikey_2 | 5 | 19 | 4 | 2 | 6 | 5 | 2 | 4 | 0 | 0 | 8 |
-| multikey_3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
 
 </details>
 
@@ -269,14 +236,11 @@ copied haystack). Cells are % of that model's wrong answers.
 | Pos-only | 1226 | 28 | 8 | 19 | 3 | 42 |
 | LoRA QK + pos | 1162 | 30 | 9 | 17 | 3 | 41 |
 | LoRA all + pos | 1111 | 37 | 15 | 18 | 2 | 29 |
-| Full FT + pos | 1149 | 31 | 17 | 11 | 1 | 40 |
 | LoRA QK + YaRN | 1133 | 39 | 14 | 18 | 4 | 25 |
 | LoRA all + YaRN | 1024 | 47 | 15 | 23 | 2 | 14 |
-| Full FT + YaRN | 1196 | 30 | 19 | 14 | 4 | 33 |
 | Pos-only (default init) | 1749 | 13 | 5 | 10 | 7 | 66 |
 | LoRA QK + pos (default init) | 1266 | 35 | 15 | 18 | 2 | 30 |
 | LoRA all + pos (default init) | 1199 | 25 | 11 | 14 | 2 | 47 |
-| Full FT + pos (default init) | 1223 | 29 | 14 | 12 | 3 | 42 |
 
 </details>
 
@@ -292,10 +256,8 @@ copied haystack). Cells are % of that model's wrong answers.
 | Pos-only | 1079 | 44 | 20 | 15 | 3 | 18 |
 | LoRA QK + pos | 957 | 54 | 20 | 12 | 2 | 12 |
 | LoRA all + pos | 906 | 42 | 32 | 9 | 1 | 17 |
-| Full FT + pos | 955 | 47 | 27 | 10 | 1 | 15 |
 | LoRA QK + YaRN | 1002 | 40 | 22 | 14 | 3 | 20 |
 | LoRA all + YaRN | 917 | 50 | 24 | 13 | 1 | 12 |
-| Full FT + YaRN | 1109 | 38 | 23 | 10 | 3 | 26 |
 
 **4k**
 
@@ -307,10 +269,8 @@ copied haystack). Cells are % of that model's wrong answers.
 | Pos-only | 852 | 47 | 27 | 12 | 3 | 12 |
 | LoRA QK + pos | 744 | 62 | 16 | 12 | 3 | 6 |
 | LoRA all + pos | 716 | 59 | 21 | 11 | 2 | 6 |
-| Full FT + pos | 721 | 63 | 22 | 9 | 1 | 4 |
 | LoRA QK + YaRN | 792 | 50 | 18 | 20 | 4 | 9 |
 | LoRA all + YaRN | 657 | 58 | 26 | 10 | 2 | 3 |
-| Full FT + YaRN | 831 | 42 | 31 | 16 | 3 | 8 |
 
 </details>
 
@@ -360,17 +320,6 @@ copied haystack). Cells are % of that model's wrong answers.
 | Near miss | 1 | 0 | 1 | 0 | 2 | 0 | 0 | 0 | 0 | 1 |
 | No value | 8 | 11 | 11 | 11 | 13 | 11 | 13 | 10 | 11 | 6 |
 
-**Full FT + pos**
-
-| kind | 0% | 10% | 20% | 30% | 40% | 50% | 60% | 70% | 80% | 90% |
-|---|---|---|---|---|---|---|---|---|---|---|
-| **error rate** | 34 | 49 | 35 | 42 | 37 | 38 | 44 | 37 | 36 | 33 |
-| Wrong needle | 14 | 17 | 13 | 16 | 11 | 11 | 12 | 10 | 11 | 6 |
-| Echoed a key | 5 | 8 | 5 | 4 | 4 | 7 | 7 | 6 | 6 | 12 |
-| Other number | 4 | 8 | 2 | 5 | 5 | 3 | 5 | 5 | 3 | 1 |
-| Near miss | 1 | 0 | 1 | 1 | 1 | 1 | 1 | 0 | 1 | 0 |
-| No value | 10 | 15 | 14 | 17 | 16 | 16 | 19 | 16 | 16 | 14 |
-
 **LoRA QK + YaRN**
 
 | kind | 0% | 10% | 20% | 30% | 40% | 50% | 60% | 70% | 80% | 90% |
@@ -393,17 +342,6 @@ copied haystack). Cells are % of that model's wrong answers.
 | Near miss | 1 | 0 | 1 | 1 | 1 | 1 | 1 | 0 | 1 | 1 |
 | No value | 6 | 7 | 5 | 6 | 5 | 3 | 5 | 5 | 3 | 2 |
 
-**Full FT + YaRN**
-
-| kind | 0% | 10% | 20% | 30% | 40% | 50% | 60% | 70% | 80% | 90% |
-|---|---|---|---|---|---|---|---|---|---|---|
-| **error rate** | 34 | 47 | 35 | 41 | 38 | 38 | 46 | 41 | 41 | 39 |
-| Wrong needle | 10 | 15 | 11 | 14 | 13 | 10 | 15 | 12 | 10 | 11 |
-| Echoed a key | 5 | 11 | 7 | 8 | 7 | 8 | 8 | 7 | 6 | 8 |
-| Other number | 4 | 7 | 4 | 8 | 4 | 4 | 7 | 6 | 9 | 4 |
-| Near miss | 3 | 0 | 1 | 0 | 2 | 2 | 1 | 1 | 2 | 4 |
-| No value | 13 | 15 | 13 | 12 | 11 | 14 | 15 | 14 | 13 | 12 |
-
 </details>
 
 ## 4. Which wrong needle gets copied
@@ -423,14 +361,11 @@ expected from a uniform pick among the distractors present (chance). Models with
 | Pos-only | 346 | 55 | 9 | 12 | 11 |
 | LoRA QK + pos | 348 | 36 | 11 | 11 | 10 |
 | LoRA all + pos | 413 | 39 | 11 | 12 | 10 |
-| Full FT + pos | 361 | 44 | 11 | 16 | 11 |
 | LoRA QK + YaRN | 437 | 25 | 11 | 18 | 10 |
 | LoRA all + YaRN | 480 | 16 | 11 | 18 | 10 |
-| Full FT + YaRN | 362 | 26 | 10 | 32 | 11 |
 | Pos-only (default init) | 236 | 36 | 10 | 11 | 9 |
 | LoRA QK + pos (default init) | 438 | 45 | 12 | 11 | 10 |
 | LoRA all + pos (default init) | 304 | 33 | 13 | 20 | 10 |
-| Full FT + pos (default init) | 353 | 47 | 11 | 16 | 11 |
 
 
 **8k**
@@ -441,10 +376,8 @@ expected from a uniform pick among the distractors present (chance). Models with
 | Pos-only | 475 | 29 | 12 | 21 | 10 |
 | LoRA QK + pos | 522 | 43 | 11 | 11 | 11 |
 | LoRA all + pos | 378 | 28 | 11 | 16 | 11 |
-| Full FT + pos | 446 | 38 | 12 | 13 | 10 |
 | LoRA QK + YaRN | 405 | 37 | 11 | 13 | 11 |
 | LoRA all + YaRN | 460 | 37 | 11 | 13 | 10 |
-| Full FT + YaRN | 419 | 39 | 12 | 14 | 10 |
 
 **4k**
 
@@ -455,10 +388,8 @@ expected from a uniform pick among the distractors present (chance). Models with
 | Pos-only | 399 | 27 | 11 | 19 | 10 |
 | LoRA QK + pos | 466 | 38 | 10 | 8 | 10 |
 | LoRA all + pos | 426 | 51 | 10 | 7 | 10 |
-| Full FT + pos | 457 | 47 | 10 | 7 | 10 |
 | LoRA QK + YaRN | 394 | 31 | 10 | 8 | 10 |
 | LoRA all + YaRN | 382 | 38 | 10 | 7 | 10 |
-| Full FT + YaRN | 347 | 28 | 10 | 9 | 11 |
 
 **16k, % of copies per bin (chance in brackets)**
 
@@ -468,10 +399,8 @@ expected from a uniform pick among the distractors present (chance). Models with
 | Pos-only | 55 (9) | 3 (9) | 4 (11) | 5 (10) | 6 (11) | 2 (9) | 3 (10) | 6 (12) | 4 (9) | 12 (11) |
 | LoRA QK + pos | 36 (11) | 7 (10) | 7 (11) | 7 (10) | 7 (10) | 4 (9) | 7 (10) | 7 (11) | 7 (8) | 11 (10) |
 | LoRA all + pos | 39 (11) | 6 (10) | 7 (11) | 5 (9) | 5 (9) | 4 (9) | 8 (10) | 7 (11) | 7 (9) | 12 (10) |
-| Full FT + pos | 44 (11) | 5 (10) | 5 (11) | 5 (9) | 4 (10) | 1 (9) | 3 (10) | 8 (11) | 9 (8) | 16 (11) |
 | LoRA QK + YaRN | 25 (11) | 4 (10) | 6 (11) | 10 (10) | 8 (10) | 7 (9) | 6 (10) | 8 (11) | 7 (9) | 18 (10) |
 | LoRA all + YaRN | 16 (11) | 6 (10) | 8 (11) | 11 (10) | 7 (10) | 6 (9) | 10 (10) | 10 (10) | 8 (9) | 18 (10) |
-| Full FT + YaRN | 26 (10) | 6 (10) | 8 (12) | 8 (9) | 4 (10) | 4 (9) | 4 (10) | 4 (11) | 4 (9) | 32 (11) |
 
 </details>
 
@@ -491,14 +420,11 @@ Accuracy %, columns `length@depth` (depth 0 = start, 1 = end).
 | Pos-only | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 0 | 0 | 0 | 30 | 0 |
 | LoRA QK + pos | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 99 |
 | LoRA all + pos | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
-| Full FT + pos | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
 | LoRA QK + YaRN | 99 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 98 | 99 | 100 | 97 | 100 |
 | LoRA all + YaRN | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
-| Full FT + YaRN | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 98 | 100 | 95 | 100 |
 | Pos-only (default init) | 100 | 100 | 100 | 100 | 100 | 97 | 100 | 100 | 100 | 100 | 0 | 0 | 0 | 0 | 0 |
 | LoRA QK + pos (default init) | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 97 | 100 | 100 | 100 | 100 |
 | LoRA all + pos (default init) | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 99 | 100 | 99 | 100 | 83 |
-| Full FT + pos (default init) | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
 
 Wrong answers by kind (counts over the five depths; only rows with wrong answers):
 
@@ -516,7 +442,6 @@ Wrong answers by kind (counts over the five depths; only rows with wrong answers
 | LoRA QK + pos | 16k | 1 | 0 | 1 | 0 | 0 |
 | LoRA QK + YaRN | 4k | 1 | 1 | 0 | 0 | 0 |
 | LoRA QK + YaRN | 16k | 6 | 6 | 0 | 0 | 0 |
-| Full FT + YaRN | 16k | 7 | 7 | 0 | 0 | 0 |
 | Pos-only (default init) | 8k | 3 | 3 | 0 | 0 | 0 |
 | Pos-only (default init) | 16k | 500 | 0 | 1 | 499 | 0 |
 | LoRA QK + pos (default init) | 16k | 3 | 1 | 2 | 0 | 0 |

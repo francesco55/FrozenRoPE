@@ -1,0 +1,139 @@
+{
+  "sweep": "xpt3_pos_only",
+  "metric": "ruler",
+  "nll_weight": 0.25,
+  "passkey_weight": 0.75,
+  "ppl_length": 16384,
+  "passkey_length": 16384,
+  "ruler_length": 16384,
+  "best": {
+    "index": 2,
+    "name": "rq4_pos_only_temp_head_yarn__lr3e-3",
+    "run_dir": "outputs/sweeps/xpt3_pos_only/runs/rq4_pos_only_temp_head_yarn__lr3e-3",
+    "overrides": {
+      "train.lr": 0.003,
+      "pos.yarn.factor": 4.0,
+      "pos.yarn.beta_fast": 64.0,
+      "pos.yarn.beta_slow": 2.0,
+      "pos.yarn.attention_factor": 1.2,
+      "val.passkey_lengths": [
+        16384
+      ],
+      "val.passkey_n_per_cell": 20
+    },
+    "model_args": [
+      "--run",
+      "outputs/sweeps/xpt3_pos_only/runs/rq4_pos_only_temp_head_yarn__lr3e-3"
+    ],
+    "nll": 2.6061421155929567,
+    "ppl": 13.546688354773273,
+    "ppl_by_length": {
+      "4096": 15.737246370258253,
+      "8192": 13.966372744288607,
+      "16384": 13.546688354773273
+    },
+    "passkey_accuracy": 0.6873333333333334,
+    "passkey_by_length": {
+      "4096": 1.0,
+      "8192": 1.0,
+      "16384": 0.062
+    },
+    "passkey_select": 0.062,
+    "ruler_avg": 66.61,
+    "ruler_by_length": {
+      "4096": 77.25,
+      "8192": 67.41,
+      "16384": 55.16
+    },
+    "ruler_select": 55.16,
+    "score": 55.16
+  },
+  "ranking": [
+    {
+      "index": 2,
+      "name": "rq4_pos_only_temp_head_yarn__lr3e-3",
+      "run_dir": "outputs/sweeps/xpt3_pos_only/runs/rq4_pos_only_temp_head_yarn__lr3e-3",
+      "overrides": {
+        "train.lr": 0.003,
+        "pos.yarn.factor": 4.0,
+        "pos.yarn.beta_fast": 64.0,
+        "pos.yarn.beta_slow": 2.0,
+        "pos.yarn.attention_factor": 1.2,
+        "val.passkey_lengths": [
+          16384
+        ],
+        "val.passkey_n_per_cell": 20
+      },
+      "model_args": [
+        "--run",
+        "outputs/sweeps/xpt3_pos_only/runs/rq4_pos_only_temp_head_yarn__lr3e-3"
+      ],
+      "nll": 2.6061421155929567,
+      "ppl": 13.546688354773273,
+      "ppl_by_length": {
+        "4096": 15.737246370258253,
+        "8192": 13.966372744288607,
+        "16384": 13.546688354773273
+      },
+      "passkey_accuracy": 0.6873333333333334,
+      "passkey_by_length": {
+        "4096": 1.0,
+        "8192": 1.0,
+        "16384": 0.062
+      },
+      "passkey_select": 0.062,
+      "ruler_avg": 66.61,
+      "ruler_by_length": {
+        "4096": 77.25,
+        "8192": 67.41,
+        "16384": 55.16
+      },
+      "ruler_select": 55.16,
+      "score": 55.16
+    },
+    {
+      "index": 1,
+      "name": "rq4_pos_only_temp_head_yarn__lr1e-3",
+      "run_dir": "outputs/sweeps/xpt3_pos_only/runs/rq4_pos_only_temp_head_yarn__lr1e-3",
+      "overrides": {
+        "train.lr": 0.001,
+        "pos.yarn.factor": 4.0,
+        "pos.yarn.beta_fast": 64.0,
+        "pos.yarn.beta_slow": 2.0,
+        "pos.yarn.attention_factor": 1.2,
+        "val.passkey_lengths": [
+          16384
+        ],
+        "val.passkey_n_per_cell": 20
+      },
+      "model_args": [
+        "--run",
+        "outputs/sweeps/xpt3_pos_only/runs/rq4_pos_only_temp_head_yarn__lr1e-3"
+      ],
+      "nll": 2.615698916912079,
+      "ppl": 13.676771965453229,
+      "ppl_by_length": {
+        "4096": 15.887833793082741,
+        "8192": 14.10530557079319,
+        "16384": 13.676771965453229
+      },
+      "passkey_accuracy": 0.6673333333333333,
+      "passkey_by_length": {
+        "4096": 0.994,
+        "8192": 1.0,
+        "16384": 0.008
+      },
+      "passkey_select": 0.008,
+      "ruler_avg": 63.99,
+      "ruler_by_length": {
+        "4096": 72.75,
+        "8192": 64.16,
+        "16384": 55.06
+      },
+      "ruler_select": 55.06,
+      "score": 55.06
+    }
+  ],
+  "missing": [],
+  "selected_at": "2026-12-03 20:17:47"
+}
