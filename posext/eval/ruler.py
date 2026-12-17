@@ -739,6 +739,8 @@ def _tag(args: argparse.Namespace) -> str:
     if spec is not None:  # never share a prediction dir with the trained (un-reset) model
         part = lambda v: "all" if v == "all" else "-".join(map(str, v))
         tag += f"__reset_{part(spec['params'])}_L{part(spec['layers'])}"
+        if "bands" in spec:
+            tag += f"_B{part(spec['bands'])}"
     return tag
 
 

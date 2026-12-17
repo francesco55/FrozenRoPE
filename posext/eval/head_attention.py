@@ -17,6 +17,8 @@ stored per answer row for the late layers (`--row-layers`), so e.g. the row writ
 apart from the row writing "15" (an averaged stat mixes them). Per sample we also store the greedy prediction (correct or not), the
 teacher-forced log-probability of the gold answer, and the rank of its first token, so "the heads
 find the needle but the answer is not produced" can be told apart from "nothing finds the needle".
+For RULER multikey, `distractor_margin` = log p(gold) - log p(best distractor value) at the answer
+token where the two first differ (usually the first content token): > 0 means the gold value wins.
 
 The rows are computed from the same rotated (and temperature-scaled) queries and keys the model
 uses: the attention function is wrapped for the duration of the call (`record_attention`), the
@@ -74,6 +76,7 @@ class Probe:
     answer_text_tokens: list[str] = field(default_factory=list)  # decoded answer tokens (whitespace check)
     distractor_mask: list[bool] = field(default_factory=list)  # per prompt token: other needles' values (RULER)
     line_mask: list[bool] = field(default_factory=list)  # per prompt token: whole key line (passkey)
+    distractor_answers: list[list[int]] = field(default_factory=list)  # answer ids of each other value (RULER)
 
 
 # ----------------------------------------------------------------------------------------
@@ -274,9 +277,35 @@ def probe_heads(
             **{st: [[[round(float(x), 4) for x in h] for h in rec.row_stats[layer][st].tolist()] for layer in layers]
                for st in ("needle", "distractor", "argmax_needle", "argmax_distractor")},
         }
+    if probe.distractor_answers:
+        out.update(distractor_margin(logp, probe.answer_ids, probe.distractor_answers))
     if keep_probs:
         out["_probs"] = rec.probs
     return out
+
+
+def distractor_margin(logp: torch.Tensor, gold: list[int], distractors: list[list[int]]) -> dict[str, Any]:
+    """Gold vs best distractor, teacher forced.
+
+    Each distractor value is compared at the first answer token where its tokens differ from the gold
+    answer's (usually the first content token, after the shared leading space): there both share the
+    prefix, so the row's log-probs of the two tokens compete directly. Margin = log p(gold token) -
+    log p(distractor token) at that row (= the logit difference). `distractor_margin` is the minimum
+    over distractors: > 0 means the gold value beats every distractor at its branching point.
+    Distractors equal to a prefix of the gold answer (or longer) never branch and are skipped.
+    """
+    best, best_i, best_row = math.inf, -1, -1
+    for i, d in enumerate(distractors):
+        r = next((j for j, (g, t) in enumerate(zip(gold, d)) if g != t), None)
+        if r is None:
+            continue
+        m = float(logp[r, gold[r]] - logp[r, d[r]])
+        if m < best:
+            best, best_i, best_row = m, i, r
+    if best_i < 0:
+        return {}
+    return {"distractor_margin": best, "distractor_margin_row": best_row, "distractor_margin_index": best_i,
+            "distractor_count": len(distractors)}
 
 
 # ----------------------------------------------------------------------------------------
@@ -355,14 +384,17 @@ def ruler_probe(tokenizer, row: dict[str, Any], task: str, length: int) -> Probe
     offsets = enc["offset_mapping"]
     mask = [any(a < e and b > s for s, e in spans) and b > a for a, b in offsets]
     # Distractors: the values of every other needle line ("... for KEY is: VALUE") in the input.
-    dspans = [m.span(2) for m in NEEDLE_RE.finditer(row["input"]) if m.group(2) != gold]
+    dmatches = [m for m in NEEDLE_RE.finditer(row["input"]) if m.group(2) != gold]
+    dspans = [m.span(2) for m in dmatches]
+    dvalues = list(dict.fromkeys(m.group(2) for m in dmatches))
     dmask = [any(a < e and b > s for s, e in dspans) and b > a for a, b in offsets]
     idx = [j for j, m in enumerate(mask) if m]
     answer = tokenizer(" " + gold, add_special_tokens=False)["input_ids"]
     n = len(enc["input_ids"])
     depth = (sum(idx) / len(idx)) / n
     return Probe(task, length, depth, list(enc["input_ids"]), answer, mask, gold, int(row["index"]),
-                 [tokenizer.decode([t]) for t in answer], dmask)
+                 [tokenizer.decode([t]) for t in answer], dmask,
+                 distractor_answers=[tokenizer(" " + v, add_special_tokens=False)["input_ids"] for v in dvalues])
 
 
 def ruler_probes(tokenizer, tasks: tuple[str, ...], lengths: tuple[int, ...], n: int, split: str) -> list[Probe]:
@@ -494,6 +526,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "row_layers": list(row_layers),
         "reset_pos_layers": args.reset_pos_layers,
         "reset_pos_params": args.reset_pos_params,
+        "reset_pos_bands": args.reset_pos_bands,
         "task": args.task,
         "split": args.split,
         "seed": args.seed,
@@ -527,6 +560,10 @@ def summarize_samples(samples: list[dict[str, Any]], top_k: int = 10) -> dict[st
                     entry[name]["gold_content_rank_median"] = float(
                         torch.tensor([s["gold_content_rank"] for s in sub]).float().median())
                 entry[name]["gold_logprob_mean"] = sum(s["gold_logprob"] for s in sub) / len(sub)
+                margins = [s["distractor_margin"] for s in sub if "distractor_margin" in s]
+                if margins:
+                    entry[name]["distractor_margin_median"] = float(torch.tensor(margins).median())
+                    entry[name]["distractor_margin_positive"] = sum(m > 0 for m in margins) / len(margins)
         needle = torch.tensor(entry["all"]["needle"])
         vals, flat = needle.flatten().topk(min(top_k, needle.numel()))
         H = needle.shape[1]
@@ -546,6 +583,9 @@ def _print_summary(name: str, result: dict[str, Any]) -> None:
         print(f"{key}: n={e['n']} acc={e['accuracy']:.2f}  max-head needle={needle.max():.3f}  "
               f"mean entropy={torch.tensor(a['entropy']).mean():.2f} (uniform {e['uniform_entropy']:.2f})  "
               f"gold content-token rank median={a.get('gold_content_rank_median', float('nan')):.0f}")
+        if "distractor_margin_median" in a:
+            print(f"   gold - best distractor (log p at branching token): median={a['distractor_margin_median']:.2f}  "
+                  f"gold ahead in {a['distractor_margin_positive']:.0%}")
         top = ", ".join(f"L{h['layer']}H{h['head']}={h['needle']:.2f}" for h in e["top_needle_heads"][:5])
         print(f"   top needle heads: {top}")
 

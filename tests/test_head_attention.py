@@ -180,7 +180,7 @@ def test_ruler_probe_marks_distractors():
     assert marked == "1111"
 
 
-# ---- step 4 (Francesco's review F1, F4, F5): digit needle, per-row stats, paired prompts, matched control
+# ---- digit needle, per-row stats, paired prompts, matched control
 
 
 def _olmo_tok():
@@ -302,3 +302,61 @@ def test_reset_temp_and_freq_together_equals_yarn():
     ha.reset_positional_layers(model, list(range(n)), ["a"])
     ids = random_ids(1, 30)
     torch.testing.assert_close(model(input_ids=ids).logits, yarn(input_ids=ids).logits, atol=1e-5, rtol=1e-5)
+
+
+# ---- multikey: gold - best distractor at the branching answer token
+
+
+def test_distractor_margin_compares_at_branching_token():
+    logp = torch.log_softmax(torch.randn(3, 20), -1)
+    gold = [1, 5, 7]
+    # d0 branches at row 1 (token 6), d1 at row 2 (token 9), d2 is a prefix of gold (skipped)
+    out = ha.distractor_margin(logp, gold, [[1, 6, 2], [1, 5, 9], [1, 5]])
+    m0 = float(logp[1, 5] - logp[1, 6])
+    m1 = float(logp[2, 7] - logp[2, 9])
+    assert out["distractor_margin"] == min(m0, m1)
+    assert out["distractor_margin_row"] == (1 if m0 < m1 else 2)
+    assert out["distractor_count"] == 3
+    assert ha.distractor_margin(logp, gold, [[1, 5]]) == {}
+
+
+def test_ruler_probe_margin_in_probe_heads():
+    text = ("x One of the special magic numbers for a-b is: 1111. y "
+            "One of the special magic numbers for c-d is: 2222. z "
+            "One of the special magic numbers for e-f is: 1111. w")
+    row = {"index": 0, "input": text, "answer_prefix": "", "outputs": ["2222"]}
+    p = ha.ruler_probe(_Tok(), row, "niah_multikey_1", 4096)
+    assert len(p.distractor_answers) == 1   # duplicate values counted once
+    res = ha.probe_heads(make_posext({}), p)
+    assert res["distractor_margin_row"] == 1   # " 2222" vs " 1111": shared space, branch at the first digit
+    summ = ha.summarize_samples([{**res, "task": "t", "length": 1, "correct": True, "prompt_tokens": 10}])
+    assert "distractor_margin_median" in summ["t@1"]["all"]
+
+
+def test_reset_only_some_bands():
+    """Reset only bands 20-31 of `a` in chosen layers; other bands, layers and the temperature keep trained values."""
+    import pytest
+
+    from posext.models.build import reset_positional
+
+    pos = {"mode": "learned_freq_temp", "granularity": "head", "init_from_yarn": True,
+           "yarn": {"factor": 4.0}, "temp": {"form": "adascale"}}
+    model = make_posext(pos)
+    pe = model.model.posext
+    n_bands = pe.a.shape[-1]
+    bands = [j for j in range(n_bands) if n_bands // 4 <= j < n_bands // 2]
+    other = [j for j in range(n_bands) if j not in bands]
+    init = {k: v.detach().clone() for k, v in pe.named_parameters()}
+    with torch.no_grad():
+        for p in pe.parameters():
+            p.add_(0.5)
+    trained = {k: v.detach().clone() for k, v in pe.named_parameters()}
+    reset_positional(model, [1], ["a"], bands)
+    torch.testing.assert_close(pe.a[1][..., bands], init["a"][1][..., bands])
+    torch.testing.assert_close(pe.a[1][..., other], trained["a"][1][..., other])
+    torch.testing.assert_close(pe.a[0], trained["a"][0])
+    torch.testing.assert_close(pe.tau, trained["tau"])
+    with pytest.raises(ValueError, match="no band dimension"):
+        reset_positional(model, [1], ["tau"], bands)
+    with pytest.raises(ValueError, match="out of range"):
+        reset_positional(model, [1], ["a"], [n_bands])

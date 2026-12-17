@@ -592,6 +592,11 @@ def test_reset_flags_change_fingerprint_source_and_tag(tmp_path: Path) -> None:
     assert ruler._tag(plain) == "myrun" and ruler._tag(reset) == "myrun__reset_a_L8-9"
     only_params = ruler.parse_args(["run", "--run", str(run), "--reset-pos-params", "tau,gamma"])
     assert common.reset_spec(only_params) == {"params": ["tau", "gamma"], "layers": "all"}
+    banded = ruler.parse_args(["run", "--run", str(run), "--reset-pos-params", "a", "--reset-pos-layers", "8,9",
+                               "--reset-pos-bands", "20-22,25"])
+    assert common.reset_spec(banded) == {"params": ["a"], "layers": [8, 9], "bands": [20, 21, 22, 25]}
+    assert common.model_fingerprint(banded)["reset_pos"]["bands"] == [20, 21, 22, 25]
+    assert ruler._tag(banded) == "myrun__reset_a_L8-9_B20-21-22-25"
 
 
 def test_load_eval_model_applies_reset(tmp_path: Path, monkeypatch) -> None:

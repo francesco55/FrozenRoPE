@@ -59,6 +59,10 @@ declare -A V=(
   [pos_reset_freq_0_7]="$POS --reset-pos-params a --reset-pos-layers 0,1,2,3,4,5,6,7"
   [pos_reset_freq_8_10]="$POS --reset-pos-params a --reset-pos-layers 8,9,10"
   [pos_reset_freq_11_13]="$POS --reset-pos-params a --reset-pos-layers 11,12,13"
+  # frequency bands of layers 8-13 only (not in the default list): middle bands vs controls
+  [pos_reset_freq_8_13_b20_31]="$POS --reset-pos-params a --reset-pos-layers 8,9,10,11,12,13 --reset-pos-bands 20-31"
+  [pos_reset_freq_8_13_b0_19]="$POS --reset-pos-params a --reset-pos-layers 8,9,10,11,12,13 --reset-pos-bands 0-19"
+  [pos_reset_freq_8_13_b32_63]="$POS --reset-pos-params a --reset-pos-layers 8,9,10,11,12,13 --reset-pos-bands 32-63"
   [pos_reset_freq_14_15]="$POS --reset-pos-params a --reset-pos-layers 14,15"
   # Step 4 (F5): LoRA QK + pos, knock-outs vs matched random controls (same heads per layer).
   [lora_none]="$LORA"

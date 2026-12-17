@@ -40,7 +40,7 @@ OUT="${OUT:-outputs/head_attention}"
 SPLIT="${SPLIT:-validation}"   # RULER split
 N="${N:-25}"                  # RULER samples per (task, length)
 PK_N="${PK_N:-10}"            # passkey prompts per (length, depth)
-TASKS="${TASKS:-passkey ruler}"  # which parts to run
+TASKS="${TASKS:-passkey ruler}"  # which parts to run; "multikey" = multikey_1/2/3 at 16k only (logit margin)
 # PK_NEW=1: passkey with paired prompts across runs and per-answer-row stats (digit needle is always on
 # since 2026-12-16). Off by default so reruns of older settings stay comparable.
 PK_FLAGS=""
@@ -84,6 +84,12 @@ for name in ${NAMES:-stock yarn_tuned pos_only lora_qk_pos lora_all_pos fft_pos}
     # shellcheck disable=SC2086
     "${PY[@]}" -m posext.eval.head_attention run ${MODELS[$name]} --device cuda \
       --task ruler --lengths 4096 16384 --n "$N" --split "$SPLIT" --max-new-tokens 48 --out "$OUT/${name}_ruler.json"
+  fi
+  if [[ " $TASKS " == *" multikey "* && ! -f "$OUT/${name}_multikey.json" ]]; then
+    # shellcheck disable=SC2086
+    "${PY[@]}" -m posext.eval.head_attention run ${MODELS[$name]} --device cuda \
+      --task niah_multikey_1,niah_multikey_2,niah_multikey_3 --lengths 16384 --n "$N" --split "$SPLIT" \
+      --max-new-tokens 48 --out "$OUT/${name}_multikey.json"
   fi
 done
 "${PY[@]}" -m posext.eval.head_attention summarize "$OUT"/*.json

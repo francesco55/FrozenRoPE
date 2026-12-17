@@ -33,15 +33,33 @@ def add_model_args(p: argparse.ArgumentParser) -> None:
                         "runs), e.g. 8,9,10,11,12,13; all layers if only --reset-pos-params is given")
     p.add_argument("--reset-pos-params", default="",
                    help="trained run only: reset only these positional params, e.g. a (frequencies) or tau,gamma")
+    p.add_argument("--reset-pos-bands", default="",
+                   help="trained run only, with --reset-pos-params a: reset only these rotary bands (0..63), "
+                        "e.g. 20-31 or 20,21,22")
+
+
+def _int_list(text: str) -> list[int]:
+    """'8,9,10' or '20-31' (or a mix) -> sorted unique ints."""
+    out: set[int] = set()
+    for part in (x.strip() for x in text.split(",")):
+        if not part:
+            continue
+        lo, sep, hi = part.partition("-")
+        out.update(range(int(lo), int(hi) + 1) if sep else [int(lo)])
+    return sorted(out)
 
 
 def reset_spec(args: argparse.Namespace) -> dict[str, Any] | None:
     """The positional reset asked for by --reset-pos-layers / --reset-pos-params, or None."""
     layers = [int(x) for x in getattr(args, "reset_pos_layers", "").split(",") if x.strip()]
     params = [x.strip() for x in getattr(args, "reset_pos_params", "").split(",") if x.strip()]
-    if not layers and not params:
+    bands = _int_list(getattr(args, "reset_pos_bands", ""))
+    if not layers and not params and not bands:
         return None
-    return {"params": params or "all", "layers": layers or "all"}
+    spec: dict[str, Any] = {"params": params or "all", "layers": layers or "all"}
+    if bands:  # only when given, so earlier fingerprints and tags stay the same
+        spec["bands"] = bands
+    return spec
 
 
 def pos_from_args(args: argparse.Namespace) -> dict[str, Any]:
@@ -115,6 +133,7 @@ def load_eval_model(args: argparse.Namespace):
                 model,
                 None if spec["layers"] == "all" else spec["layers"],
                 None if spec["params"] == "all" else spec["params"],
+                spec.get("bands"),
             )
     else:
         if reset_spec(args) is not None:

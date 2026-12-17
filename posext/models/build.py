@@ -347,14 +347,18 @@ def load_trained(
 
 
 @torch.no_grad()
-def reset_positional(model, layers: list[int] | None = None, params: list[str] | None = None) -> None:
+def reset_positional(
+    model, layers: list[int] | None = None, params: list[str] | None = None, bands: list[int] | None = None
+) -> None:
     """Put some learned positional parameters back to their initial values, in place.
 
     For a run trained from `init_from_yarn` the initial values are YaRN's (frequencies + attention
     scaling), so with every parameter and layer reset the model is `yarn` mode exactly (fp32).
     `layers` = layer indices (None = all); `params` = parameter names, e.g. ["tau", "gamma"]
     (temperature only) or ["a"] (frequencies only); None = all. Only per-layer parameters
-    (first dim = n_layers) can be reset by layer. Accepts a peft-wrapped model (RQ4 LoRA runs).
+    (first dim = n_layers) can be reset by layer. `bands` = rotary band indices (None = all); only
+    parameters with a band dimension (last dim = head_dim / 2, i.e. the frequencies `a`) can be reset by
+    band, so with bands every selected parameter must have one. Accepts a peft-wrapped model (RQ4 LoRA runs).
     """
     base = model.get_base_model() if hasattr(model, "get_base_model") else model
     pe = base.model.posext
@@ -369,10 +373,20 @@ def reset_positional(model, layers: list[int] | None = None, params: list[str] |
     for k, v in pe.named_parameters():
         v.copy_(saved[k])
     layers = list(range(pe.n_layers)) if layers is None else layers
+    n_bands = pe.inv_freq.shape[-1]
+    if bands is not None:
+        bad = [j for j in bands if not 0 <= j < n_bands]
+        if bad:
+            raise ValueError(f"band(s) {bad} out of range 0..{n_bands - 1}")
     for k, v in pe.named_parameters():
         if params is not None and k not in params:
             continue
         if v.shape[0] != pe.n_layers:
             raise ValueError(f"posext.{k} is not per layer (shape {tuple(v.shape)}); cannot reset by layer")
+        if bands is not None and v.shape[-1] != n_bands:
+            raise ValueError(f"posext.{k} has no band dimension (shape {tuple(v.shape)}); cannot reset by band")
         for layer in layers:
-            v[layer] = fresh[k][layer]
+            if bands is None:
+                v[layer] = fresh[k][layer]
+            else:
+                v[layer][..., bands] = fresh[k][layer][..., bands]
