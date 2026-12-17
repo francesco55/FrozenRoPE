@@ -74,7 +74,7 @@ Update this list as steps land.
     `max_length` 4096. Pipeline: `pipeline.sh shortctx <sweeps>` (one job per sweep, selected
     variant, datasets fetched on the login node, jobs offline) -> `test_shortctx_<v>.json`.
     A forgetting check (mainly RQ4), not context extension. Tests: `test_shortctx.py`, `test_pipeline.py`.
-  - RULER speedups (2026-12-02, opt-in, README "Faster RULER"): `--max-batch-tokens` (left-padded,
+  - RULER speedups (2026-12-02, opt-in): `--max-batch-tokens` (left-padded,
     length-sorted batches; `greedy_generate_batch` switches AdaScale to `positions` during the
     call, because `cache_position` counts pads; exact vs batch 1 in fp32 for every mode, tested).
     bf16 check done (next bullet): accurate but not faster, so off. `--max-new-tokens` is a protocol change (team decision; 64
@@ -94,13 +94,13 @@ Update this list as steps land.
     `scripts/scc/queue_experiment_plan.sh` (all arms);
     `posext/tradeoff.py` (retrieval vs trainable params / GPU-hours table + plot). Tests:
     `test_pipeline.py`, `test_train.py`, `test_ruler.py`, `test_tradeoff.py`.
-  - RULER depth analysis (2026-12-03, `posext/eval/ruler_depth.py`, README "RULER by depth"):
+  - RULER depth analysis (2026-12-03, `posext/eval/ruler_depth.py`):
     accuracy by gold-needle depth (Wilson CIs) + wrong-answer kinds (distractor copy with source
     depth / needle offset vs a uniform-random-distractor baseline, query/needle key repeats,
     hallucinated, no value). Single-answer NIAH tasks only; depth in tokens within the context
     (agrees with RULER's `token_position_answer` within 0.5 pts). Written by `ruler_merge` as
     `test_ruler_depth_<v>.json`; backfill `pipeline ruler_depth <sweeps>`. Tests: `test_ruler_depth.py`.
-  - Passkey depth analysis (2026-12-03, `posext/eval/passkey_depth.py`, README "Passkey by depth"):
+  - Passkey depth analysis (2026-12-03, `posext/eval/passkey_depth.py`):
     from saved `test_passkey_*.json` details, accuracy by length x depth (Wilson CIs), share of wrong
     answers per cell, and wrong-answer kinds (near miss: dropped/added/substituted digit or key
     fragment; other number; filler incl. broken filler; other text). All-correct models are skipped.
